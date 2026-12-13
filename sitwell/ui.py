@@ -842,7 +842,7 @@ class MainWindow(CompanionMixin, DashboardMixin, QMainWindow):
         dialog.completed = True
         dialog.accept()
         has_contrast = self.engine.contrast_template is not None
-        rule = "头肩需 3 项、仅头部需 2 项超阈值；连续 5 秒未偏离才清零偏离计时。"
+        rule = f"头肩需 3 项、仅头部需 2 项超阈值；连续 {self.settings.recovery_seconds:g} 秒未偏离才清零偏离计时。"
         self._event("calibration_done", rule + ("已记录个人姿态对照" if has_contrast else "未记录姿态对照"))
         self._status("坐姿陪伴已开始。可以参考首页建议，调整到更舒服的位置。")
 
