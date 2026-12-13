@@ -1,5 +1,37 @@
+# uv workspace root (virtual: not itself a package).
+# One lockfile / one .venv for all Python members; see AGENTS.md.
 [project]
-name = "sitwell"
-version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = []
+name = "sitwell-workspace"
+version = "0"
+requires-python = ">=3.12,<3.13"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/desktop", "apps/server", "packages/protocol"]
+
+[tool.uv.sources]
+sitwell-protocol = { workspace = true }
+sitwell-desktop = { workspace = true }
+sitwell-server = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "sitwell-protocol",
+    "sitwell-desktop",
+    "sitwell-server",
+    "pytest>=9.2",
+    "ruff>=0.14",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sitwell_desktop", "sitwell_server", "sitwell_protocol"]

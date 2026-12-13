@@ -1,18 +1,30 @@
+# Python
 .venv/
-.cache/
 __pycache__/
-.pytest_cache/
 *.pyc
-Backup/
+.pytest_cache/
+.ruff_cache/
+.cache/
+
+# Build / runtime output
 build/
 dist/
-data/
-tmp/
 output/
+tmp/
+Backup/
+data/
+apps/desktop/data/
 
 # IDE
 .idea/
+.vscode/
 
-# 大体积二进制：不进 git，获取方式见 重建项目说明.md
-review-model/
+# 大体积二进制：不进 git，获取方式见 docs/build.md
+apps/desktop/assets/review-model/
 tools/android-build-kit/
+
+# Server local config
+.env
+apps/server/*.db
+
+# Flutter (apps/mobile 有自己的 .gitignore)
