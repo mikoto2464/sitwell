@@ -1,0 +1,18 @@
+.venv/
+.cache/
+__pycache__/
+.pytest_cache/
+*.pyc
+Backup/
+build/
+dist/
+data/
+tmp/
+output/
+
+# IDE
+.idea/
+
+# 大体积二进制：不进 git，获取方式见 重建项目说明.md
+review-model/
+tools/android-build-kit/
