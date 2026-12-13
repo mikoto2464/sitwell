@@ -6,12 +6,13 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "sitwell-protocol",
     "PySide6==6.12.0",
-    "mediapipe==1.2.2",
+    # Windows release is validated on 1.2.2. Every mediapipe 1.x Linux wheel gets SIGKILLed
+    # while creating a landmarker on the dev box (kernel 7.3); 0.10.35 works. See AGENTS.md.
+    "mediapipe==1.2.2; sys_platform == 'win32'",
+    "mediapipe==0.10.35; sys_platform != 'win32'",
     "opencv-contrib-python==5.0.0.93",
     "numpy>=2.5,<3",
     "qrcode>=8.2",
-    "cryptography>=50.0.2",
-    "pyOpenSSL>=26.4.0",
     "httpx>=0.28",
 ]
 

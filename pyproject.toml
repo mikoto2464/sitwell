@@ -32,7 +32,15 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
-ignore = ["E501"]
+ignore = [
+    "E501",
+    "B905", # zip() lengths are equal by construction throughout the metric code
+    "E741", # short math names (l, r) in geometry helpers
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Scripts set env vars / sys.path before importing app modules on purpose.
+"apps/desktop/scripts/*" = ["E402", "B023", "F841"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["sitwell_desktop", "sitwell_server", "sitwell_protocol"]
