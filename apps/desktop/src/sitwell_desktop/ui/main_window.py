@@ -10,7 +10,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
@@ -31,6 +31,7 @@ from sitwell_desktop.review.runner import DailyReview
 from sitwell_desktop.settings import load_settings
 from sitwell_desktop.storage import Store
 from sitwell_desktop.ui.calibration import CalibrationController
+from sitwell_desktop.ui.cloud import CloudController
 from sitwell_desktop.ui.feedback import FeedbackController, FeedbackPanel
 from sitwell_desktop.ui.format import tracking_hint
 from sitwell_desktop.ui.health import HealthController
@@ -48,6 +49,7 @@ from sitwell_desktop.ui.session import PostureSession
 from sitwell_desktop.ui.theme import STYLE, label
 from sitwell_desktop.ui.tray import Notification, TrayController, app_icon
 from sitwell_desktop.wellbeing import REMINDER_NOTICES
+from sitwell_protocol import DesktopStatusIn
 
 log = logging.getLogger(__name__)
 STATUS_SECONDS = 6
@@ -88,6 +90,8 @@ class MainWindow(QMainWindow):
         self.review = DailyReview(self.store, saved.get("daily_review"), lambda: self.health.today, self)
         self.feedback = FeedbackController(self.store, self.quiet, FeedbackPanel(), self)
         self.calibration = CalibrationController(self.session, self)
+        self.cloud = CloudController(self.store, self.health, self._desktop_status, self._cloud_session_id,
+                                     data_root(), self)
         self._build()
         self.tray = TrayController(icon, self)
         self._connect()
@@ -99,10 +103,11 @@ class MainWindow(QMainWindow):
             ("health", self.health.tick),
             ("posture", self.session.tick_input),
             ("checkpoint", self.session.tick_checkpoint),
-            # SYNC STEP: add ("sync", sync_worker.tick) here; it is isolated like the others.
+            ("sync", self.cloud.tick),  # Non-blocking: network I/O runs on the sync worker thread.
         )
         self._render_health()
         self.review.changed.emit()
+        self.home_page.set_summary("account", self.cloud.status.summary())
         self.posture_page.render_decision(self.session.last_decision)
         self._sync_guard_controls()
         self.timer = QTimer(self)
@@ -141,7 +146,7 @@ class MainWindow(QMainWindow):
         self.health_page = HealthPage(self.health)
         self.records_page = RecordsPage(self.session)
         self.settings_page = SettingsPage(self.settings.sound)
-        self.account_page = AccountPage()
+        self.account_page = AccountPage(self.cloud)
         self.review_panel = ReviewPanel(self.review)
         widgets = {Page.HOME: self.home_page, Page.POSTURE: self.posture_page, Page.HEALTH: self.health_page,
                    Page.RECORDS: self.records_page, Page.SETTINGS: self.settings_page,
@@ -185,6 +190,11 @@ class MainWindow(QMainWindow):
         self.health.due.connect(self._notify_health)
         self.health.day_changed.connect(self.review.day_changed)
         self.review.changed.connect(lambda: self.home_page.set_summary("review", self.review.home_status()))
+        self.review.changed.connect(self._upload_review)
+        self.cloud.signed_in.connect(self._upload_review)
+        self.cloud.status_changed.connect(lambda status: self.home_page.set_summary("account", status.summary()))
+        session.stopped.connect(self.cloud.nudge)
+        self.feedback.saved.connect(self.cloud.nudge)
         self.review_panel.generate_requested.connect(self.generate_review)
         self.feedback.status.connect(self.status)
         self.feedback.saved.connect(lambda _event: self.records_page.refresh_feedback())
@@ -332,6 +342,27 @@ class MainWindow(QMainWindow):
     def _history_cleared(self) -> None:
         self.review.clear()
         self.feedback.set_latest(None)
+        self.cloud.engine.history_cleared()
+
+    # -- cloud ---------------------------------------------------------------------------
+    def _upload_review(self) -> None:
+        if not self.review.generating:
+            self.cloud.engine.review_ready(self.review.snapshot())
+
+    def _cloud_session_id(self) -> int | None:
+        return self.session.session_id if self.session.active else None
+
+    def _desktop_status(self) -> DesktopStatusIn:
+        """Heartbeat body: guard state only (no images, landmarks or metrics)."""
+        session, engine = self.session, self.session.engine
+        calibrated = session.active and engine.baseline is not None and not engine.calibration_gate
+        quiet_until = None
+        if self.quiet.quiet_active():
+            quiet_until = datetime.now(UTC) + timedelta(seconds=max(0., self.quiet.quiet_until - time.monotonic()))
+        active = self.store.session_uuid(session.session_id) if session.active and session.source != "video" else None
+        return DesktopStatusIn(guarding=session.active, calibrated=bool(calibrated),
+                               posture_state=str(session.last_decision.state)[:32] if session.active else "idle",
+                               active_session_id=active, quiet_until=quiet_until)
 
     # -- scheduler ---------------------------------------------------------------------
     def _tick(self) -> None:
@@ -446,6 +477,7 @@ class MainWindow(QMainWindow):
             if wait_for_camera:
                 return False  # Resumed from _camera_released().
         self.timer.stop()
+        attempt("cloud", self.cloud.stop)
         attempt("feedback", self.feedback.stop)
         attempt("calibration", self.calibration.close)
         attempt("review", lambda: self.review.stop(wait=True))

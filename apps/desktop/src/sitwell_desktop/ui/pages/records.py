@@ -161,7 +161,7 @@ class RecordsPage(QWidget):
         if self.session.busy:
             self.status.emit("请先结束守护，再清空历史记录。", False)
             return
-        answer = QMessageBox.question(self, "清空历史记录", "将删除会话、行为时间和 AI 回顾。今日确认次数、偏好设置保留。是否继续？",
+        answer = QMessageBox.question(self, "清空历史记录", "将删除会话、行为时间和 AI 回顾，偏好设置保留。未登录时今日确认次数保留；已登录时云端记录（含今日确认次数）也会一并清空。是否继续？",
                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer == QMessageBox.Yes:
             self.store.clear_history()

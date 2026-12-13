@@ -1,7 +1,7 @@
 """Local companion clocks and gentle, non-diagnostic posture suggestions.
 
-Everything here is Qt-free so reminder state can later be mirrored to a sync
-server without touching the UI.
+Everything here is Qt-free. When signed in, ``HealthReminders.mirror`` applies the
+server's authoritative reminder state (see ``sitwell_desktop.cloud.sync``).
 """
 from __future__ import annotations
 
@@ -10,7 +10,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-CONFIRM_COOLDOWN_SECONDS = 300
+from sitwell_protocol import CONFIRM_COOLDOWN_SECONDS
+
+#: A server deadline this close to the deadline a reminder already fired for is the
+#: same due period (clock skew / round trip), so it must not re-arm the notification.
+MIRROR_TOLERANCE_SECONDS = 45.
 REMINDER_KINDS: tuple[str, ...] = ("water", "move")
 DEFAULT_MINUTES = {"water": 30, "move": 45}
 MINUTES_RANGE = (5, 180)
@@ -61,6 +65,7 @@ class Reminder:
     deadline: float | None = None
     due: bool = False
     confirm_after: float = 0.
+    fired_deadline: float | None = None  # Deadline of the period that last became due.
 
     def confirmation_remaining(self, now):
         return max(0, math.ceil(self.confirm_after - now))
@@ -76,6 +81,7 @@ class Reminder:
     def tick(self, now):
         if self.enabled and not self.due and self.deadline is not None and now >= self.deadline:
             self.due = True
+            self.fired_deadline = self.deadline
             return True
         return False
 
@@ -85,6 +91,31 @@ class Reminder:
 
     def remaining(self, now):
         return max(0, math.ceil((self.deadline or now)-now))
+
+    def mirror(self, minutes, enabled, deadline, confirm_after, now) -> bool:
+        """Adopt server state (deadline/confirm_after already on this monotonic clock).
+
+        A due reminder stays due (without firing again) unless the server moved its
+        deadline into the future for a different period, e.g. a phone confirmation
+        or snooze. Returns True when anything visible changed.
+        """
+        before = (self.minutes, self.enabled, self.due, self.deadline, self.confirm_after)
+        self.minutes, self.enabled = max(5, min(180, int(minutes))), bool(enabled)
+        if not self.enabled or deadline is None:
+            self.deadline, self.due = None, False
+        elif self.due:
+            same_period = (self.fired_deadline is not None
+                           and abs(deadline - self.fired_deadline) <= MIRROR_TOLERANCE_SECONDS)
+            if deadline > now and not same_period:
+                self.deadline, self.due = deadline, False
+        elif not (self.fired_deadline is not None and deadline <= now
+                  and abs(deadline - self.fired_deadline) <= MIRROR_TOLERANCE_SECONDS):
+            # (Otherwise: already handled locally, e.g. snoozed while the server lags; keep ours.)
+            self.deadline = deadline
+        self.confirm_after = max(now, confirm_after) if confirm_after > now else 0.
+        after = (self.minutes, self.enabled, self.due, self.deadline, self.confirm_after)
+        return any(a != b if not isinstance(a, float) or not isinstance(b, float) else abs(a - b) > 1
+                   for a, b in zip(before, after))
 
 
 def _bounded(value: Any, default: int, low: int, high: int) -> int:
@@ -156,6 +187,25 @@ class HealthReminders:
 
     def snooze(self, kind: str, now: float) -> None:
         self.reminders[kind].snooze(now)
+
+    def mirror(self, kind: str, minutes: int, enabled: bool, deadline: float | None, confirm_after: float,
+               now: float, wall_now: float) -> bool:
+        """Apply the server's reminder state for ``kind`` (see ``Reminder.mirror``)."""
+        changed = self.reminders[kind].mirror(minutes, enabled, deadline, confirm_after, now)
+        remaining = self.reminders[kind].confirmation_remaining(now)
+        if remaining:
+            self.confirmation_expiry[kind] = wall_now + remaining
+        else:
+            self.confirmation_expiry.pop(kind, None)
+        return changed
+
+    def set_counts(self, counts: dict[str, int]) -> bool:
+        """Replace today's counts (e.g. from the server's all-device summary)."""
+        new = {f"{kind}_count": max(0, int(counts.get(kind, 0))) for kind in REMINDER_KINDS}
+        if new == self.counts:
+            return False
+        self.counts = new
+        return True
 
     def confirm(self, kind: str, now: float, wall_now: float,
                 persist: Callable[[bool, dict[str, Any]], None]) -> bool:

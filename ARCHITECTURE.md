@@ -34,7 +34,7 @@
 | `posture/` | `engine.py` 是状态机（校准、投票判断、计时）；`features.py` 计算图像指标；`head.py` 处理仅头部模式；`landmarks.py` 定义关键点编号和可见性阈值；`personalization.py` 是个人对照 | 否 |
 | `vision/` | `camera.py` 是识别子进程和管道；`sources.py` 选择摄像头或视频文件；`detector.py` 封装 MediaPipe；`tracking.py` 处理关键点短暂沿用；`observations.py` 区分测量方式；`upper_shoulders.py` 是实验性的上肩轮廓方法；`demo.py` 生成合成数据 | `camera.py` 用 Qt 信号，其余不用 |
 | `review/` | `facts.py` 根据统计事实拼出受约束的生成输入；`runner.py` 用 QProcess 调用 llama.cpp | `runner.py` 是 |
-| `cloud/` | `client.py` 是带类型的 HTTP 客户端；`credentials.py` 保存登录凭据；`sync.py` 是 `SyncEngine`，负责后台上传、心跳和状态轮询 | 否 |
+| `cloud/` | `client.py` 是带类型的 HTTP 客户端，401 时自动刷新一次令牌；`credentials.py` 保存登录凭据；`outbox.py` 把本地数据行转换成协议模型；`sync.py` 是 `SyncEngine`，负责后台上传、心跳、状态轮询和提醒镜像（Qt 那一侧的适配在 `ui/cloud.py`） | 否 |
 | `ui/` | `main_window.py` 包含顶栏、页面栈和 100 ms 调度器（各子系统的异常互相隔离），以及统一的关闭流程；`session.py` 管理一次守护会话；`calibration.py`、`quiet.py`、`feedback.py`、`tray.py`、`health.py` 各管一块；`pages/` 下是各个页面 | 是 |
 
 ### 坐姿识别数据流
@@ -77,6 +77,6 @@ GUI 进程
 | 位置 | 内容 |
 |---|---|
 | 桌面 `data/sitwell.sqlite3` | 设置、会话、事件、提醒反馈、健康确认、AI 回顾，以及同步标记 |
-| 桌面 `data/cloud.json`（或同类凭据文件） | 服务器地址和令牌 |
+| 桌面 `data/cloud.json` | 服务器地址、令牌、设备 ID（权限 0600，原子写入） |
 | 服务端 PostgreSQL | 用户、设备、令牌哈希、提醒、确认、会话、事件、反馈、回顾、休息记录、通知、桌面状态 |
 | 手机 secure storage / shared_preferences | 令牌、离线队列、缓存的状态、休息偏好 |

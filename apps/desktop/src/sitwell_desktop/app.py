@@ -54,7 +54,7 @@ def verify_startup(window, target):
     from pathlib import Path
 
     from sitwell_desktop.ui.pages import Page
-    from sitwell_desktop.ui.pages.account import PLACEHOLDER
+    from sitwell_desktop.ui.pages.account import SIGNED_OUT_TEXT
 
     session = window.session
     checks = dict(camera_not_started=session.worker is None,
@@ -71,7 +71,8 @@ def verify_startup(window, target):
     window.home_button.click()
     window.home_page.cards["account"].click()
     checks["account_card_opens_page"] = window.pages.currentIndex() == Page.ACCOUNT
-    checks["account_placeholder_shown"] = window.account_page.status.text() == PLACEHOLDER
+    checks["account_page_shown"] = (window.account_page.status.text() == SIGNED_OUT_TEXT
+                                    or window.cloud.status.signed_in)
     window.home_button.click()
     checks["camera_still_off"] = session.worker is None and not session.active
     path = Path(target)

@@ -106,6 +106,12 @@ uv run python apps/desktop/scripts/verify_pipeline.py
 5. 没有修改账号资料的接口（例如 PATCH /me），也没有找回密码。
 6. 无法单独删除某条学习间歇记录，`DELETE /history` 会清空全部记录。
 
+7. 桌面端同步（详见 `docs/desktop/sync.md`）的几处取舍：
+   - 视频文件产生的会话不上传，因为协议里只有 camera 和 demo 两种。
+   - 手机端的确认只会同步到桌面的次数和倒计时，不会写进本机的确认表，所以 AI 回顾里带具体时间的记录只有本机的确认。
+   - 离线时设置的“稍后提醒”如果超过 5 分钟还没送达服务端，就不再补发。
+   - 注册账号时，时区靠推断得出；推断不出时用默认值 `Asia/Shanghai`，Windows 上就是这种情况。
+
 **之前评审中提到、还没处理的**：上肩轮廓这个实验方法要么继续验证，要么删除；`DesktopStatusIn.posture_state` 的取值还没写进协议；Android 应用需要换成正式的签名 keystore。
 
 ## 8. 文档地图

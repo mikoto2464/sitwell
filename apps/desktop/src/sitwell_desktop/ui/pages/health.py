@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSpinBox, QWidget
 
 from sitwell_desktop.ui.format import duration
@@ -100,6 +101,13 @@ class HealthPage(QWidget):
         model = self.health.model
         for kind, reminder in model.reminders.items():
             widgets = self.cards[kind]
+            # Settings can change remotely (cloud mirror); never echo that back as a local edit.
+            if widgets.minutes.value() != reminder.minutes and not widgets.minutes.hasFocus():
+                with QSignalBlocker(widgets.minutes):
+                    widgets.minutes.setValue(reminder.minutes)
+            if widgets.enabled.isChecked() != reminder.enabled:
+                with QSignalBlocker(widgets.enabled):
+                    widgets.enabled.setChecked(reminder.enabled)
             remaining = reminder.remaining(now)
             widgets.countdown.setText("到时间了" if reminder.due else "已暂停" if not reminder.enabled else duration(remaining))
             widgets.countdown.setStyleSheet("color: #9a5418;" if reminder.due else "")

@@ -163,7 +163,7 @@ def test_menu_cards_are_full_entry_points_and_back_returns_home(home):
     assert window.findChild(QWidget, "sidebar") is None
     assert window.home_page.metrics["observed"].text() == "00:00"
     assert window.pages.widget(Page.ACCOUNT).isAncestorOf(window.account_page)
-    assert window.home_page.summaries["account"].text() == "即将接入云同步"
+    assert window.home_page.summaries["account"].text().startswith("未登录")
     for key, page in (("posture", Page.POSTURE), ("health", Page.HEALTH),
                       ("records", Page.RECORDS), ("account", Page.ACCOUNT),
                       ("settings", Page.SETTINGS), ("review", Page.REVIEW)):

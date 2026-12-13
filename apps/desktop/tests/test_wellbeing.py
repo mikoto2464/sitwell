@@ -36,3 +36,21 @@ def test_advice_follows_observed_changes_but_is_not_a_health_verdict():
     held = Decision("holding", "", "", reasons=["change"])
     assert "稍等" in posture_advice(held)[0]
     assert posture_advice(Decision("tracking", "", ""))[2] == ()
+
+
+def test_mirror_keeps_a_fired_period_due_and_resets_on_a_new_period():
+    reminder = Reminder(30)
+    reminder.restart(0)
+    assert reminder.tick(1800) and reminder.fired_deadline == 1800
+    # Server deadline for the same period, off by clock skew: stays due, never refires.
+    assert not reminder.mirror(30, True, 1820, 0, 1830)
+    assert reminder.due and not reminder.tick(1840)
+    # Server deadline still in the past (nobody confirmed): stays due.
+    reminder.mirror(30, True, 1500, 0, 1850)
+    assert reminder.due
+    # A phone confirmation moved the period into the future: re-armed, fires once later.
+    assert reminder.mirror(30, True, 1850 + 1800, 2150, 1850)
+    assert not reminder.due and reminder.confirmation_remaining(1850) == 300
+    assert not reminder.tick(3600) and reminder.tick(3650)
+    reminder.mirror(30, False, None, 0, 3700)
+    assert reminder.deadline is None and not reminder.due and not reminder.tick(99999)

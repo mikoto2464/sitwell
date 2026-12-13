@@ -1,7 +1,8 @@
 """Qt side of the water/move reminders: ticking, persistence and confirmations.
 
 State lives in the Qt-free ``wellbeing.HealthReminders``; this controller only
-adds clocks, storage and change signals (a future sync worker can hook here).
+adds clocks, storage and change signals. ``ui.cloud.CloudController`` listens to
+``confirmed`` / ``snoozed`` / ``configured`` and mirrors server state back.
 """
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ class HealthController(QObject):
     due = Signal(str)        # A reminder became due (fires once per due period).
     day_changed = Signal()   # Local date rolled over; counts were reset.
     confirmed = Signal(str, str)  # kind, source
+    snoozed = Signal(str)         # kind
+    configured = Signal(str, int, bool)  # kind, minutes, enabled
 
     def __init__(self, store: Store, prefs: dict[str, Any] | None, parent: QObject | None = None):
         super().__init__(parent)
@@ -59,9 +62,12 @@ class HealthController(QObject):
 
     def snooze(self, kind: str) -> None:
         self.model.snooze(kind, time.monotonic())
+        self.snoozed.emit(kind)
         self.changed.emit()
 
     def configure(self, kind: str, minutes: int, enabled: bool) -> None:
         if self.model.configure(kind, minutes, enabled, time.monotonic()):
             self.persist()
+            reminder = self.model.reminder(kind)
+            self.configured.emit(kind, reminder.minutes, reminder.enabled)
             self.changed.emit()

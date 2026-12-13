@@ -962,7 +962,7 @@ wheels = [
 
 [[package]]
 name = "sitwell-desktop"
-version = "0.20.2"
+version = "0.21.0"
 source = { editable = "apps/desktop" }
 dependencies = [
     { name = "httpx" },

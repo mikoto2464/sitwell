@@ -44,3 +44,9 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["sitwell_desktop", "sitwell_server", "sitwell_protocol"]
+
+# Editor type checking (Pylance/Pyright): resolve imports from the workspace venv.
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+extraPaths = ["apps/desktop/src", "apps/server/src", "packages/protocol/src", "apps/desktop/tests"]

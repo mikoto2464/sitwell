@@ -57,7 +57,7 @@ class HomePage(QWidget):
         overview_layout.addLayout(metrics)
         outer.addWidget(overview)
         outer.addStretch(1)
-        self.summaries["account"].setText("即将接入云同步")
+        self.summaries["account"].setText("未登录 · 数据仅保存在本机")
 
     def _card(self, key: str, title: str, featured: bool) -> QPushButton:
         button = QPushButton()

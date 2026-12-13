@@ -1,6 +1,6 @@
 [project]
 name = "sitwell-desktop"
-version = "0.20.2"
+version = "0.21.0"
 description = "坐伴 SitWell 桌面端：摄像头坐姿观察、喝水/起身提醒、云同步"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -34,3 +34,4 @@ packages = ["src/sitwell_desktop"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]

@@ -63,7 +63,7 @@ def test_existing_unversioned_database_is_migrated_without_data_loss(tmp_path):
     db.executescript(LEGACY_SCHEMA)
     db.close()
     store = Store(path)
-    assert schema_version(store.db) == SCHEMA_VERSION == 1
+    assert schema_version(store.db) == SCHEMA_VERSION == 2
     assert len(store.sessions()) == 1 and store.load_settings()["hold_seconds"] == 8
     assert store.alert_reviews() == []  # Tables added by later releases now exist.
     store.close()
