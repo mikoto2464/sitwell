@@ -102,6 +102,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 
 模块：`engine.py` 是分检测范围的投票与一秒恢复计时策略；`tracking.py` 负责分组坐标保留、到期移除与来源标记；`observations.py` 分离默认关键点与实验轮廓的测量路径；`upper_shoulders.py` 是实验轮廓算法；`personalization.py` 拟合观察用的个人对照；`vision.py` 是摄像头和模型线程；`dashboard.py` 是健康陪伴首页；`wellbeing.py` 是独立提醒和建议显示防抖；`ui.py` 是 PySide6 守护流程与设置界面；`storage.py` 是 SQLite 持久化。真实效果按照 `TESTING.md` 复测，自动化测试通过不能证明检测精度。
 
+代码结构、数据流、双端协议和已知问题见 `ARCHITECTURE.md`。
+
 ## 摄像头无法开启
 
 关闭正在占用摄像头的会议软件；检查 Windows 设置中的相机权限和“允许桌面应用访问相机”；结束守护后尝试更换摄像头编号。不支持后台读取其他程序的摄像头画面。
