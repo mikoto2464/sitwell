@@ -23,6 +23,7 @@ dev = [
     "sitwell-server",
     "pytest>=9.2",
     "ruff>=0.14",
+    "httpx>=0.28",
 ]
 
 [tool.ruff]
