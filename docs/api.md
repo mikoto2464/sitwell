@@ -20,7 +20,7 @@
 | POST | `/auth/register` | `RegisterIn` → `TokenPair` (201) | 邮箱已被注册时返回 409 `email_taken` |
 | POST | `/auth/login` | `LoginIn` → `TokenPair` | 失败时返回 401 `invalid_credentials` |
 | POST | `/auth/refresh` | `RefreshIn` → `TokenPair` | 轮换机制：旧的 refresh token 立即失效。如果复用已经失效的 token，会吊销这台设备的全部会话 |
-| POST | `/auth/logout` | `RefreshIn` → 204 | 吊销这台设备 |
+| POST | `/auth/logout` | `RefreshIn` → 204 | 吊销这台设备。不需要 Bearer，凭 refresh token 本身即可，重复调用也安全 |
 | POST | `/auth/link-codes` | → `LinkCodeOut` (201) | 已登录的桌面端生成一次性码，10 分钟有效 |
 | POST | `/auth/link` | `LinkIn` → `TokenPair` | 手机扫码后用这个码登录同一账号。码只能用一次 |
 | GET | `/me` | → `MeOut` | 用户信息和设备列表 |
@@ -47,7 +47,7 @@
 - 确认 `confirm` 的处理：
   - `id` 已经处理过：返回 `duplicate` 和当前状态。
   - `test=true`：返回 `accepted`，但不记录，也不改变状态。
-  - `occurred_at < cooldown_until`：返回 `cooldown`，不记录。
+  - 与同类任意一次已接受的确认相距不到 300 秒（无论在前还是在后）：返回 `cooldown`，不记录。这样离线补交的旧确认按它自己前后的确认来判断，不会因为后来有更新的确认而被误判为冷却。
   - 其他情况：返回 `accepted`。记录这次确认，其中 `was_due = occurred_at >= next_due_at`，同时设 `anchor_at = max(anchor_at, occurred_at)`，`cooldown_until = occurred_at + 300s`，清除 `snoozed_until`。
 - 设备离线期间的确认会带着原始的 `occurred_at` 补交，服务端按上面同样的规则处理。
 

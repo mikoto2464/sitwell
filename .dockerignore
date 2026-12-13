@@ -1,0 +1,22 @@
+# Docker build context = repo root (see apps/server/Dockerfile). Keep it small.
+.git
+.venv
+.idea
+.vscode
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/*.db
+**/.env
+data
+tools
+docs
+android
+sitwell
+tests
+apps/mobile
+# The desktop app is not part of the image; only its pyproject is needed for uv workspace resolution.
+apps/desktop/**
+!apps/desktop/pyproject.toml
+apps/server/tests
+deploy

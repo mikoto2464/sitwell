@@ -13,6 +13,7 @@ dependencies = [
     "pydantic-settings>=2.6",
     "pyjwt>=2.10",
     "argon2-cffi>=23.1",
+    "tzdata>=2025.2",
 ]
 
 [project.scripts]
@@ -30,3 +31,7 @@ packages = ["src/sitwell_server"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"alembic" = "sitwell_server/alembic"

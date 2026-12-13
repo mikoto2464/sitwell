@@ -1,0 +1,43 @@
+# Local / LAN deployment of the SitWell cloud sync server.
+#   cp deploy/.env.example deploy/.env   # then edit it
+#   docker compose -f deploy/compose.yaml up -d --build
+# See deploy/README.md.
+name: sitwell
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sitwell
+      POSTGRES_USER: sitwell
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sitwell -d sitwell"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    # Not published: only the server container talks to PostgreSQL.
+
+  server:
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+    image: sitwell-server:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SITWELL_ENV: prod
+      SITWELL_DATABASE_URL: postgresql+psycopg://sitwell:${POSTGRES_PASSWORD}@db:5432/sitwell
+      SITWELL_JWT_SECRET: ${SITWELL_JWT_SECRET:?set SITWELL_JWT_SECRET in deploy/.env}
+      SITWELL_PUBLIC_BASE_URL: ${SITWELL_PUBLIC_BASE_URL:?set SITWELL_PUBLIC_BASE_URL in deploy/.env}
+    ports:
+      # 0.0.0.0 so phones on the same LAN can reach it. Plain HTTP: LAN-only, see README.
+      - "0.0.0.0:${SITWELL_PORT:-8000}:8000"
+
+volumes:
+  pgdata:

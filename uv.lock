@@ -1068,6 +1068,7 @@ dependencies = [
     { name = "pyjwt" },
     { name = "sitwell-protocol" },
     { name = "sqlalchemy" },
+    { name = "tzdata" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1081,6 +1082,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.10" },
     { name = "sitwell-protocol", editable = "packages/protocol" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
+    { name = "tzdata", specifier = ">=2025.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 
