@@ -1,48 +1,63 @@
-# 坐伴源码重建说明
+# 构建与发布
 
-源码包包含 Windows 源码、Android 源码、MediaPipe 视觉模型，以及 Qwen3-0.6B、llama.cpp 和 Android 构建工具。请先把 ZIP 完整解压到可写目录，不要在 ZIP 预览窗口中直接运行脚本。
+三个可交付物：Windows 桌面程序、Android APK、云服务（Docker 镜像）。开发环境的准备见根目录 `README.md`。
 
-## 重建 Windows WithQwen EXE
+## 1. Windows 桌面程序
 
-1. 安装 64 位 Python 3.12，并确保 `py -3.12` 可用。
-2. 在源码根目录打开 Windows PowerShell 或 PowerShell 7，首次运行会创建 `.venv` 并下载锁定版本的 Python 依赖。
-3. 执行：
+在 Windows 10/11 x64 上执行（需要已安装 [uv](https://docs.astral.sh/uv/)，uv 会自动准备 Python 3.12）：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/rebuild_windows.ps1
+# 首次：安装依赖并下载 MediaPipe 模型
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/install.ps1
+
+# 便携文件夹：apps/desktop/dist/SitWell/SitWell.exe（分发时复制整个 SitWell 文件夹）
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/build.ps1
+
+# 单文件 EXE，内置 Qwen：apps/desktop/output/SitWell-<版本>-Windows-x64-WithQwen.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/rebuild_windows.ps1
 ```
 
-4. 生成文件位于 `output\SitWell-0.20.2-Windows-x64-WithQwen.exe`。首次启动单文件版会解压运行时资源，需预留约 1 GiB 临时空间。
+- PyInstaller spec：`apps/desktop/packaging/SitWell.spec`，入口为 `packaging/entry.py`。模型打包到 `assets/models`，Qwen 打包到 `assets/review-model`，`先看这里.txt` 放在根目录。
+- 单文件版首次启动会解压运行时资源，需要预留约 1 GiB 临时空间。用户数据保存在 EXE 同级的 `data/` 目录。
+- 版本号同时写在 `apps/desktop/pyproject.toml` 和 `apps/desktop/src/sitwell_desktop/__init__.py`，发布时两处要一起改。
+- Windows 上锁定 `mediapipe==1.2.2`（已验证），Linux 上使用 0.10.35，原因见 `AGENTS.md`。
+- 目前打包脚本只在 Linux 上做过 spec 分析，**还没有在 Windows 上实际重新打包验证**。
 
-## 重建 Android APK
+### 不在 git 中的 Qwen 资源
 
-源码包内已包含 JDK 17、Android Build Tools 36、Android Platform 36 和 ZXing Core，不需要另装 Android Studio 或配置环境变量。在源码根目录执行：
+`apps/desktop/assets/review-model/` 体积约 535 MB，已加入 `.gitignore`，需要从原始源码包或下列官方来源放回该目录：
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_android_bundled.ps1
+| 文件 | 内容 | 校验 |
+|---|---|---|
+| `qwen3-0.6b-q4.gguf` | Qwen3-0.6B Q4 量化模型 | SHA-256 `7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa` |
+| `llama-completion.exe`、`*.dll`、`LICENSE-*` | llama.cpp Windows x64 CPU 版运行器及许可文件 | 必须包含 `llama-completion.exe` |
+
+在 Linux 上开发时，把 llama.cpp 的 `llama-completion` 可执行文件放进同一目录即可（运行器会按平台查找）。缺少这个目录时，AI 今日回顾不可用，其余功能正常；构建时不要加 `-IncludeQwen`。
+
+MediaPipe 模型（`apps/desktop/assets/models/*.task`，约 9 MB）已纳入 git，也可以用 `apps/desktop/scripts/download_model.py` 按 `*.json` 中记录的地址和 SHA-256 重新下载。
+
+## 2. Android APK（Flutter）
+
+需要 Flutter 3.47 和 Android SDK（platform 37，`sdkmanager "platforms;android-37.0"`）。详见 `apps/mobile/README.md`。
+
+```bash
+cd apps/mobile
+flutter pub get
+flutter build apk --debug      # build/app/outputs/flutter-apk/app-debug.apk
+flutter build apk --release    # 需要先配置 key.properties
 ```
 
-生成文件位于 `output\SitWell-0.20.2-Android.apk`。
+正式签名：在 `apps/mobile/android/key.properties` 里配置 keystore 的路径和口令，这个文件和 `*.jks` 都已加入 `.gitignore`。**keystore 必须妥善备份**，换了 keystore 后，已安装的旧包无法覆盖升级。
 
-Android 构建脚本使用本地测试证书签名。证书口令和别名仅用于测试分发，发布到应用商店前应替换为正式签名。
+> 旧的 Java 版 Android 工程，以及自带 JDK、Android SDK 的 `tools/android-build-kit/`，已在 v0.21 删除。旧代码可以在 git 提交 `59bb75a` 中查看。
 
-## 修改后重建
+## 3. 云服务
 
-修改 `sitwell/`、`app.py` 或 Android 的 `android/src/` 后，分别重新执行上述重建命令即可。版本号由 `sitwell/__init__.py` 和 `android/AndroidManifest.xml` 控制，发布新版本时应同时更新。
+详见 `deploy/README.md`。
 
-## 不在 git 中的二进制依赖
+```bash
+cp deploy/.env.example deploy/.env      # 修改 JWT 密钥、数据库口令和 PUBLIC_BASE_URL
+docker compose -f deploy/compose.yaml up -d --build
+```
 
-以下目录体积过大（合计约 1 GB），已在 `.gitignore` 中排除，从 git 克隆后需要从原始源码包（ZIP）或下列官方来源手动放回原路径：
-
-| 路径 | 内容 | 用途 | 校验 / 版本 |
-| --- | --- | --- | --- |
-| `review-model/qwen3-0.6b-q4.gguf` | Qwen3-0.6B Q4 量化模型 | AI 今日回顾 | SHA-256 `7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa` |
-| `review-model/*.exe, *.dll, LICENSE-*` | llama.cpp Windows x64 CPU 版运行器及许可 | 同上 | 需含 `llama-completion.exe` |
-| `tools/android-build-kit/jdk/` | Azul Zulu JDK 17.0.21 (Windows x64) | Android 构建 | |
-| `tools/android-build-kit/build-tools/` | Android SDK Build Tools 36.0.0 | Android 构建 | |
-| `tools/android-build-kit/platform/android.jar` | Android Platform 36 | Android 构建 | |
-| `tools/android-build-kit/zxing-core-3.5.3.jar` | ZXing Core 3.5.3 | 扫码配对 | SHA-256 `8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82` |
-
-- 缺少 `review-model/` 时仍可构建和运行不含 Qwen 的版本（`tools/build.ps1` 不加 `-IncludeQwen`）。
-- 缺少 `tools/android-build-kit/` 时，可改用 `tools/build_android.ps1` 并通过参数指定本机已安装的 JDK / SDK 路径。
-- `models/*.task`（MediaPipe 模型，约 9 MB）已纳入 git；也可用 `tools/download_model.py` 按 `models/*.json` 中的地址与 SHA-256 重新下载。
+镜像由 `apps/server/Dockerfile` 构建，构建上下文是仓库根目录，因为需要用到 `packages/protocol`。容器启动时会先执行数据库迁移。

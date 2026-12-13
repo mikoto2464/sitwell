@@ -1,96 +1,82 @@
-# SitWell 架构说明
+# SitWell 架构
 
-面向开发者的代码结构与运行逻辑概览。用户功能说明见 `README.md`，构建见 `重建项目说明.md`，实机复测清单见 `TESTING.md`。
-
-## 组成
-
-| 部分 | 位置 | 技术 |
-| --- | --- | --- |
-| Windows 桌面端 | `app.py`、`sitwell/` | Python 3.12、PySide6、MediaPipe、OpenCV、SQLite |
-| Android 伴侣端 | `android/` | 纯 Java（无 Gradle），`tools/build_android*.ps1` 直接调用 javac/d8/aapt2 |
-| 本地 AI 回顾 | `review-model/`（不在 git 中） | llama.cpp + Qwen3-0.6B，子进程调用 |
-| 视觉模型 | `models/*.task` | MediaPipe Pose Landmarker Lite、Face Landmarker |
-
-## 桌面端模块
+## 总览
 
 ```
-app.py
- ├─ instance.InstanceGate        单实例锁（QLockFile）+ 再次启动时唤回窗口（QLocalServer）
- └─ ui.MainWindow                QMainWindow + DashboardMixin + CompanionMixin
-      ├─ storage.Store           SQLite（WAL），只在 GUI 线程访问
-      ├─ engine.PostureEngine    校准、投票判定、偏离/恢复计时、提醒节流（纯逻辑，无 Qt）
-      ├─ vision.CameraProcess    摄像头 + MediaPipe 推理在独立子进程，Pipe 回传结果
-      ├─ wellbeing               喝水/起身提醒计时、坐姿建议文本与显示防抖（AdvicePresenter）
-      ├─ dashboard               首页、坐姿页、健康页（MainWindow 的 mixin）
-      ├─ companion               托盘、免打扰、暂停提醒、页内反馈面板（mixin）
-      ├─ phone_panel + phone_link  双端连接页；HTTPS 服务在后台线程
-      ├─ review_panel + daily_review  AI 今日回顾；QProcess 调 llama-completion
-      └─ motion.PageStack        页面切换动画
+┌──────────────── 桌面端 apps/desktop ────────────────┐        ┌──── 手机端 apps/mobile ────┐
+│ 摄像头/视频 ─► 识别子进程 ─► 坐姿引擎 ─► UI / 提醒     │        │ 倒计时 · 本地通知 · 确认    │
+│                                  │                   │        │ 走动识别 · 学习间歇         │
+│                 本地 SQLite（离线优先，带待上传标记）  │        │ 离线队列                    │
+│                                  │                   │        └─────────────┬──────────────┘
+│                    cloud/ 同步线程（HTTP）            │                      │ HTTP + JWT
+└──────────────────────────┬───────────────────────────┘                      │
+                           │ HTTP + JWT                                       │
+                    ┌──────▼──────────────────────────────────────────────────▼──┐
+                    │ 云服务 apps/server（FastAPI）── PostgreSQL                  │
+                    │ 账号/设备 · 提醒状态（权威） · 坐姿会话/事件 · 回顾 · 间歇     │
+                    └────────────────────────────────────────────────────────────┘
 ```
 
-`MainWindow` 内一个 100 ms 的 `QTimer`（`_tick`）统一驱动：唤回请求检查、免打扰到期、健康提醒、手机同步、演示数据推进、断帧判断，以及每 5 秒一次的会话落盘。
+- **服务端是提醒状态的权威来源**。喝水、起身的间隔、倒计时起点、冷却和稍后提醒都以服务端为准，任一端确认后两端同步。
+- **桌面端离线优先**：坐姿数据先写进本地 SQLite，再由同步线程补传。断网或没登录时，提醒按本地计时继续工作。
+- **手机端没有后台推送**：用户的提醒通知按 `next_due_at` 在本地排程；测试通知只在 App 处于前台、轮询 `/state` 时送达。
+- API 契约见 `docs/api.md`。Python 端共用 `packages/protocol` 里的模型，Dart 端在 `apps/mobile/lib/api/models.dart` 里手工维护一份对应的模型。
 
-## 坐姿检测数据流
+## 桌面端（`apps/desktop/src/sitwell_desktop`）
+
+| 包 / 模块 | 职责 | 是否依赖 Qt |
+|---|---|---|
+| `app.py` | 命令行参数、日志、单实例检查，然后启动 `MainWindow` | 是 |
+| `paths.py` | 资源目录、数据目录（源码运行和 PyInstaller 打包两种情况） | 否 |
+| `settings.py` | 坐姿设置的加载、迁移，以及灵敏度档位 | 否 |
+| `storage.py` | 本地 SQLite，用 `PRAGMA user_version` 做版本迁移 | 否 |
+| `wellbeing.py` | 喝水/起身提醒的计时模型 `HealthReminders`，以及坐姿建议文案 | 否 |
+| `posture/` | `engine.py` 是状态机（校准、投票判断、计时）；`features.py` 计算图像指标；`head.py` 处理仅头部模式；`landmarks.py` 定义关键点编号和可见性阈值；`personalization.py` 是个人对照 | 否 |
+| `vision/` | `camera.py` 是识别子进程和管道；`sources.py` 选择摄像头或视频文件；`detector.py` 封装 MediaPipe；`tracking.py` 处理关键点短暂沿用；`observations.py` 区分测量方式；`upper_shoulders.py` 是实验性的上肩轮廓方法；`demo.py` 生成合成数据 | `camera.py` 用 Qt 信号，其余不用 |
+| `review/` | `facts.py` 根据统计事实拼出受约束的生成输入；`runner.py` 用 QProcess 调用 llama.cpp | `runner.py` 是 |
+| `cloud/` | `client.py` 是带类型的 HTTP 客户端；`credentials.py` 保存登录凭据；`sync.py` 是 `SyncEngine`，负责后台上传、心跳和状态轮询 | 否 |
+| `ui/` | `main_window.py` 包含顶栏、页面栈和 100 ms 调度器（各子系统的异常互相隔离），以及统一的关闭流程；`session.py` 管理一次守护会话；`calibration.py`、`quiet.py`、`feedback.py`、`tray.py`、`health.py` 各管一块；`pages/` 下是各个页面 | 是 |
+
+### 坐姿识别数据流
 
 ```
-摄像头子进程 (vision.py)
-  cv2 读帧 → MediaPipe Pose + Face
-    → tracking.ObservationTracker   头/肩/脸分组；漏检时沿用上次实时坐标最多 1 秒，并标记 held
-    → observations.extract_observation
-         ├─ 默认：engine.extract_features（关键点）+ head.face_head（人脸）
-         └─ 实验：upper_shoulders（分割轮廓找上肩）
+识别子进程 (vision/camera.py)
+  FrameSource(摄像头 / 视频, vision/sources.py)
+    → LandmarkDetector: MediaPipe Pose Lite + Face Landmarker (VIDEO 模式, vision/detector.py)
+    → ObservationTracker: 头/肩/脸分组, 最多沿用 1 s 并打 held 标记 (vision/tracking.py)
+    → extract_observation → Features (posture/features.py, posture/head.py)
     → Pipe 发送 {image, points, features, held, timestamp}
 GUI 进程
-  QTimer 24 ms 轮询 Pipe → _consume → engine.update(features, ts, held) → Decision
-    → 界面渲染 / 建议防抖 / 页内提醒面板 / store.event
+  CameraProcess 每 24 ms 轮询 → PostureSession → PostureEngine.update() → Decision
+    → 坐姿页渲染 / 建议防抖 / 页内提醒面板或托盘通知 / storage 事件
 ```
 
-演示模式（`--demo`）跳过摄像头，由 `demo.demo_points` 生成合成关键点，直接进入 `extract_features`。
+判断规则、指标公式、阈值和各项限制都写在 `docs/desktop/vision.md`。
 
-### PostureEngine 判定规则
+### 线程与进程
 
-- **校准**：约 1 秒稳定、连续可见的样本取中位数作为参考；可选第二步采集“漏检姿态”拟合个人对照（`personalization.py`，仅作观察，不投票）。
-- **检测范围**：参考与当前帧都有肩 → 头肩模式（8 项指标，≥3 项超阈值判偏离）；否则仅头部模式（6 项人脸指标，≥2 项）。
-- **计时**：偏离累计 `bad_run` 达到 `hold_seconds`（默认 5 s）触发提醒，每个偏离段只提醒一次，并受全局冷却限制；连续 `recovery_seconds`（1 s）未偏离才清零。
-- **不可判断 / 沿用旧点 / 断帧 / 切换检测范围**：不计时，保留 `bad_run`。
-- 灵敏度通过 `Settings.sensitivity_factor()` 统一缩放阈值，阈值下限受校准噪声约束。
+- **识别子进程**（spawn 方式启动）：独立运行 MediaPipe 推理，崩溃或卡死不会拖垮界面；停止时最多等 1.2 秒，超时就强制结束。
+- **GUI 线程**：Qt 主循环。SQLite 只在这个线程里访问。
+- **同步线程**：负责全部网络请求，结果交回 GUI 线程处理，见 `docs/desktop/sync.md`。
+- **llama.cpp**：用 QProcess 启动的外部进程，超时 45 秒。
 
-## 双端连接协议
+## 云服务（`apps/server/src/sitwell_server`）
 
-PC 为服务端，手机为客户端；只在用户主动开启时监听所选私网 IP 的 TCP 8765。
+`routers/` 只负责 HTTP 层，业务逻辑放在 `services/`（accounts、reminders、posture、status、summary），`models.py` 是 SQLAlchemy 2.0 模型，`alembic/` 存放数据库迁移。
 
-1. PC 每次开启都生成新的自签 P-256 证书（30 天）和 10 分钟有效的配对码。二维码：`sitwell://pair?v=1&host=&port=&pin=<证书SHA-256>&code=<配对码>`。
-2. 手机通过证书指纹固定（pinning）建立 TLS，`POST /v1/pair {code, client}` 换取 Bearer token（只允许一台手机）。
-3. 手机每 2 秒轮询 `GET /v1/state`（提醒倒计时、概况、AI 回顾等）；确认用 `POST /v1/complete {id}`，PC 在 GUI 线程 `sync()` 中落库。确认后各项进入 5 分钟冷却。
+- 鉴权：access token 是 JWT（HS256，30 分钟）；refresh token 是不透明随机串，只存哈希，每次刷新都轮换，旧 token 被复用时吊销整台设备。
+- 时间一律存 UTC；“今天”按用户时区划分。
+- 配置项通过 `SITWELL_*` 环境变量设置（见 `deploy/README.md`）。生产模式下，如果 JWT 密钥太弱，服务拒绝启动。
 
-PC 重启或重新开启连接后证书和 token 都会变，手机需要重新扫码。
+## 手机端（`apps/mobile/lib`）
+
+`api/` 包含客户端、模型、令牌存储和离线队列；`features/<区域>/` 是各页面的状态和组件；`services/` 是通知和计步；全局状态 `AppState` 用 provider 加 ChangeNotifier 实现。前台时每 5 秒轮询一次 `/state`，切到后台就停止轮询，改由本地排程的通知兜底。详见 `apps/mobile/README.md`。
 
 ## 数据
 
-- 位置：源码运行在 `data/`，便携版在 EXE 同级的 `data/`，可用 `SITWELL_DATA_DIR` 覆盖（`paths.py`）。
-- `sitwell.sqlite`：设置、会话、事件、提醒反馈、健康确认、AI 回顾。不保存图像或视频。
-- `sitwell.log`：本地错误日志。
-
-## 测试
-
-```bash
-QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q   # Linux 无显示环境
-```
-
-`tools/verify_*.py` 是需要真实模型或界面的手工验证脚本；`android/tests/` 是 Android 端的纯 Java 单测，由构建脚本运行。
-
-`tests/test_v0111.py::test_live_advice_and_inline_feedback_preserve_scroll_and_geometry` 中有两个参数组合在 Linux 上失败：缺少微软雅黑等字体，回退字体导致行高多 1 像素。Windows 上预期通过。
-
-## 已知问题与待办
-
-2026-12 接手审查中发现的问题，按优先级排列：
-
-1. **沿用帧会清零连续性**（`engine.py` 中 `update` 的 held 分支调用了 `_break_observation`）：关键点在实时/沿用之间逐帧抖动时，偏离持续 20 秒也不会提醒（已用模拟复现）。README 的描述是“暂停计时”，代码实际是“重置连续性”。
-2. 头肩模式下人脸单帧漏检也会被标记为沿用（`tracking.py` 中 `held["面部"]`），放大了第 1 条的影响。
-3. 校准时肩、脸两组都达不到 75% 出现率，仍会返回“校准完成”，但参考为空，之后一直显示“缺少可用参考”。
-4. `MainWindow.stop()` 先写库再释放摄像头；SQLite 出错时无法停止守护，也无法退出。
-5. `_tick` 中某个子系统一旦抛异常，后面的坐姿处理和落盘都会被跳过；手机确认写库失败后会每 100 ms 重复抛错。
-6. “直接暂停提醒”的状态跨会话保留，重新开始守护后提醒仍被压着。
-7. 手机端：PC 重新开启连接后只会显示“离线重连”，不会提示需要重新扫码，前台服务也一直重试；Android 12+ 由 START_STICKY 在后台重启时，`startForeground` 可能崩溃。
-8. Android 签名 keystore 每台机器临时生成（`tmp/android-signing`），换机器构建的 APK 无法覆盖安装旧版。
-9. 结构问题：`ui.py`（约 1100 行）承担的职责过多，mixin 依赖初始化顺序；有一批死代码（如 `PostureEngine.snooze`、`feedback_dialog`、`advice_next`），可见性阈值在 5 处重复定义。
+| 位置 | 内容 |
+|---|---|
+| 桌面 `data/sitwell.sqlite3` | 设置、会话、事件、提醒反馈、健康确认、AI 回顾，以及同步标记 |
+| 桌面 `data/cloud.json`（或同类凭据文件） | 服务器地址和令牌 |
+| 服务端 PostgreSQL | 用户、设备、令牌哈希、提醒、确认、会话、事件、反馈、回顾、休息记录、通知、桌面状态 |
+| 手机 secure storage / shared_preferences | 令牌、离线队列、缓存的状态、休息偏好 |
