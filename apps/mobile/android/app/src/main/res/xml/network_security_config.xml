@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TEMPORARY: the SitWell server is currently deployed on the local LAN over
+  plain HTTP, so cleartext traffic is permitted for every host.
+
+  This MUST be changed to HTTPS-only (cleartextTrafficPermitted="false", or
+  remove this file and android:networkSecurityConfig) before the server is
+  deployed publicly. Access/refresh tokens and passwords travel in these
+  requests.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
