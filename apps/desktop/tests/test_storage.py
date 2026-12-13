@@ -1,4 +1,5 @@
 import csv
+
 from sitwell_desktop.posture.engine import PostureEngine
 from sitwell_desktop.storage import Store
 

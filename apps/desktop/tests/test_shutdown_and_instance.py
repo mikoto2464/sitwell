@@ -1,14 +1,15 @@
 """Real event-loop/process exit, local activation, and disappearing tray recovery."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+
 from sitwell_desktop.instance import InstanceGate
 from sitwell_desktop.ui.main_window import MainWindow
 
@@ -26,7 +27,7 @@ def window(app, tmp_path, monkeypatch):
     w = MainWindow()
     w.timer.stop()
     yield w
-    w._request_exit()
+    w.request_exit()
 
 
 @pytest.mark.parametrize("available,visible", [(False, True), (True, False)])
@@ -35,22 +36,22 @@ def test_lost_background_entry_restores_window_without_starting_camera(window, m
     w.show()
     w.hide()
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: available)
-    monkeypatch.setattr(w.tray, "isVisible", lambda: visible)
-    w._check_background_access()
-    assert w.isVisible() and not w.active and w.worker is None
+    monkeypatch.setattr(w.tray.icon, "isVisible", lambda: visible)
+    w._check_background_access(time.monotonic())
+    assert w.isVisible() and not w.session.active and w.session.worker is None
 
 
 def test_available_tray_keeps_background_hidden_and_shutdown_is_not_revived(window, monkeypatch):
     w = window
     w.show()
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
-    monkeypatch.setattr(w.tray, "isVisible", lambda: True)
-    assert w._background() and not w.isVisible()
-    w._check_background_access()
+    monkeypatch.setattr(w.tray.icon, "isVisible", lambda: True)
+    assert w.background() and not w.isVisible()
+    w._check_background_access(time.monotonic())
     assert not w.isVisible()
-    assert w._activate_existing_window() and w.isVisible()
-    w._request_exit()
-    assert not w._activate_existing_window()
+    assert w.activate_existing_window() and w.isVisible()
+    w.request_exit()
+    assert not w.activate_existing_window()
 
 
 def test_shutdown_waits_for_worker_and_only_announces_completion_once(window, monkeypatch):
@@ -62,18 +63,18 @@ def test_shutdown_waits_for_worker_and_only_announces_completion_once(window, mo
         def requestInterruption(self): pass
         def deleteLater(self): pass
     worker = Worker()
-    w.worker = worker
+    w.session.worker = worker
     w.shutdown_ready.connect(lambda: completed.append(True))
     monkeypatch.setattr(QTimer, "singleShot", lambda delay, *args: retries.append((delay, args[-1])))
-    w._request_exit()
+    w.request_exit()
     assert not w.closed and not completed and not retries
     assert w.store.load_settings() is not None
-    w._worker_finished()
+    w.session._worker_finished()
     next(callback for delay, callback in retries if delay == 0)()
     assert w.closed and completed == [True]
     w.close()
     assert completed == [True]
-    w.worker = None
+    w.session.worker = None
 
 
 @pytest.mark.parametrize("path", ["direct", "close_choice"])
@@ -94,7 +95,7 @@ w.shutdown_ready.connect(app.quit)
 w.show()
 if sys.argv[1] == "close_choice":
     QApplication.platformName = staticmethod(lambda: "windows")
-    w.tray.isVisible = lambda: True
+    w.tray.icon.isVisible = lambda: True
     def choose_exit():
         box = QApplication.activeModalWidget()
         next(b for b in box.buttons() if b.text() == "退出坐伴").click()
@@ -103,9 +104,9 @@ if sys.argv[1] == "close_choice":
         w.close()
     QTimer.singleShot(100, close)
 else:
-    QTimer.singleShot(100, w._request_exit)
+    QTimer.singleShot(100, w.request_exit)
 app.exec()
-assert w.closed and w.worker is None
+assert w.closed and w.session.worker is None
 gate.close()
 '''
     env = {**os.environ, "SITWELL_DATA_DIR": str(tmp_path), "QT_QPA_PLATFORM": "offscreen"}
@@ -138,9 +139,9 @@ w.shutdown_ready.connect(app.quit)
 w.show()
 w.hide()
 def activate():
-    restored = w._activate_existing_window()
-    Path(sys.argv[2]).write_text(json.dumps(dict(visible=w.isVisible(), camera_off=w.worker is None, guard_off=not w.active)))
-    QTimer.singleShot(200, w._request_exit)
+    restored = w.activate_existing_window()
+    Path(sys.argv[2]).write_text(json.dumps(dict(visible=w.isVisible(), camera_off=w.session.worker is None, guard_off=not w.session.active)))
+    QTimer.singleShot(200, w.request_exit)
     return restored
 gate.serve(activate)
 Path(sys.argv[1]).write_text("ready")

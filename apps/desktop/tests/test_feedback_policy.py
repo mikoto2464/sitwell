@@ -1,8 +1,10 @@
 import os
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
-from PySide6.QtWidgets import QApplication, QPushButton, QLabel
-from sitwell_desktop.posture.engine import Settings, PostureEngine, Features, Decision
+from PySide6.QtWidgets import QApplication
+
+from sitwell_desktop.posture.engine import Decision, Features, PostureEngine, Settings
 from sitwell_desktop.ui.main_window import MainWindow
 
 
@@ -15,11 +17,11 @@ def app():
 def window(app, tmp_path, monkeypatch):
     monkeypatch.setenv("SITWELL_DATA_DIR", str(tmp_path))
     now = [100.]
-    monkeypatch.setattr("sitwell_desktop.ui.companion.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("sitwell_desktop.ui.main_window.time.monotonic", lambda: now[0])
     w = MainWindow()
     w.timer.stop()
     yield w, now
-    w._request_exit()
+    w.request_exit()
 
 
 def alert(w):
@@ -40,77 +42,76 @@ def test_sensitivity_continuous_monotonic_and_mode_independent():
 
 def test_ui_has_only_four_levels_and_old_number_migrates_to_nearest(window):
     w, _ = window
-    assert w.sensitivity_combo.count() == 4
+    assert w.posture_page.sensitivity_combo.count() == 4
     assert not hasattr(w, "sensitivity_spin")
     w.store.save_settings({"sensitivity_percent": 45, "mode": "reading"})
     other = MainWindow()
     other.timer.stop()
     try:
         assert other.settings.mode == "unified"
-        assert other.sensitivity_combo.currentText() == "灵敏"
+        assert other.posture_page.sensitivity_combo.currentText() == "灵敏"
         assert other.settings.sensitivity_percent == 53
     finally:
-        other._request_exit()
+        other.request_exit()
 
 
 def test_feedback_only_after_alert_and_180_second_limit_even_if_dismissed(window):
     w, now = window
-    assert w.feedback_box.isHidden() and w.feedback_dialog is None
+    assert w.feedback.panel.isHidden()
     first, second = alert(w), alert(w)
-    assert w._prompt_feedback(first)
-    assert not w._prompt_feedback(second)
-    w._dismiss_feedback()
+    assert w.feedback.prompt(first)
+    assert not w.feedback.prompt(second)
+    w.feedback.dismiss()
     now[0] = 279.99
-    assert not w._prompt_feedback(second)
+    assert not w.feedback.prompt(second)
     now[0] = 280
-    assert w._prompt_feedback(second)
+    assert w.feedback.prompt(second)
 
 
 def test_feedback_answer_is_bound_to_original_alert_and_shows_thanks(window):
     w, _ = window
     first, second = alert(w), alert(w)
-    w._show_alert_feedback(second)
-    assert w._prompt_feedback(first)
-    assert w.feedback_dialog is None
-    w.feedback_buttons[0].click()
-    assert "谢谢" in w.feedback_question.text() and "改进" in w.feedback_question.text()
+    w.feedback.set_latest(second)
+    assert w.feedback.prompt(first)
+    w.feedback.panel.buttons[0].click()
+    assert "谢谢" in w.feedback.panel.question.text() and "改进" in w.feedback.panel.question.text()
     rows = {r["id"]:r["verdict"] for r in w.store.alert_reviews()}
     assert rows[first] == "useful" and rows[second] is None
-    assert not w.feedback_box.isHidden()
+    assert not w.feedback.panel.isHidden()
 
 
 def test_popup_rate_limit_survives_reopening(window):
     w, _ = window
-    assert w._prompt_feedback(alert(w))
-    w._dismiss_feedback()
+    assert w.feedback.prompt(alert(w))
+    w.feedback.dismiss()
     other = MainWindow()
     other.timer.stop()
     try:
-        assert not other._prompt_feedback(alert(other))
+        assert not other.feedback.prompt(alert(other))
     finally:
-        other._request_exit()
+        other.request_exit()
 
 
 def test_background_dismisses_popup_without_keeping_an_invisible_dialog(window, monkeypatch):
     from PySide6.QtWidgets import QSystemTrayIcon
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     w, now = window
-    monkeypatch.setattr(w.tray, "isVisible", lambda: True)
-    assert w._prompt_feedback(alert(w))
-    assert w._background() and w.feedback_dialog is None
+    monkeypatch.setattr(w.tray.icon, "isVisible", lambda: True)
+    assert w.feedback.prompt(alert(w))
+    assert w.background()
     now[0] += 180
-    assert w._prompt_feedback(alert(w))
+    assert w.feedback.prompt(alert(w))
 
 
 def test_recovered_state_clears_old_advice_before_minimum_dwell(window):
     w, now = window
-    w.active = True
+    w.session.active = True
     bad = Decision("deviating", "", "", reasons=["change"], calibrated=True, metrics={"condition_head_drop":1})
-    w._render_coach(bad)
-    assert "更低" in w.advice_title.text()
+    w.posture_page.render_coach(bad)
+    assert "更低" in w.posture_page.advice_title.text()
     now[0] += .9
     normal = Decision("tracking", "", "", calibrated=True, metrics={"recovery_seconds": .8, "condition_count":0})
-    w._render_coach(normal)
-    assert "未达到" in w.advice_title.text()
-    assert all(step.isHidden() for step in w.advice_steps)
-    w.active = False
+    w.posture_page.render_coach(normal)
+    assert "未达到" in w.posture_page.advice_title.text()
+    assert all(step.isHidden() for step in w.posture_page.advice_steps)
+    w.session.active = False

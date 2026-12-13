@@ -1,13 +1,14 @@
 """Desktop entry point: ``sitwell`` / ``python -m sitwell_desktop [--demo]``."""
 import argparse
 import logging
-from logging.handlers import RotatingFileHandler
 import sys
+from logging.handlers import RotatingFileHandler
 
 
 def make_error_reporter(log_path):
     """Log each failure once; never nest modal loops on repeated camera frames."""
     import traceback
+
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QMessageBox
 
@@ -38,6 +39,49 @@ def make_error_reporter(log_path):
     return report
 
 
+def parse_source(text):
+    """argparse type for ``--source``: camera index, ``camera:N`` or a video path."""
+    from sitwell_desktop.vision.sources import SourceSpec
+    try:
+        return SourceSpec.parse(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def verify_startup(window, target):
+    """Check the quiet start (no camera, no calibration) and page wiring; write JSON."""
+    import json
+    from pathlib import Path
+
+    from sitwell_desktop.ui.pages import Page
+    from sitwell_desktop.ui.pages.account import PLACEHOLDER
+
+    session = window.session
+    checks = dict(camera_not_started=session.worker is None,
+                  guard_not_started=not session.active,
+                  no_calibration_popup=window.calibration.dialog is None,
+                  details_collapsed=not window.posture_page.details_toggle.isChecked(),
+                  health_tools_available=set(window.health.model.reminders) == {"water", "move"},
+                  session_not_started=session.session_id is None,
+                  separate_pages=window.pages.count() == len(Page),
+                  starts_on_overview=window.pages.currentIndex() == Page.HOME)
+    window.home_page.cards["review"].click()
+    checks["review_card_opens_page"] = window.pages.currentIndex() == Page.REVIEW
+    checks["review_button_on_page"] = window.pages.currentWidget().isAncestorOf(window.review_panel.button)
+    window.home_button.click()
+    window.home_page.cards["account"].click()
+    checks["account_card_opens_page"] = window.pages.currentIndex() == Page.ACCOUNT
+    checks["account_placeholder_shown"] = window.account_page.status.text() == PLACEHOLDER
+    window.home_button.click()
+    checks["camera_still_off"] = session.worker is None and not session.active
+    path = Path(target)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    passed = all(checks.values())
+    path.write_text(json.dumps(dict(passed=passed, checks=checks), indent=2), encoding="utf-8")
+    window.request_exit()
+    return 0 if passed else 1
+
+
 def main():
     from sitwell_desktop.paths import data_root
 
@@ -52,6 +96,8 @@ def main():
     parser.add_argument("--fixture-image", help="配合 --verify-model 对公开 pose.jpg 样本执行上肩裁剪回归")
     parser.add_argument("--face-fixture", help="配合 --verify-model 验证公开人像的独立头部检测")
     parser.add_argument("--verify-startup", metavar="JSON", help="检查首页未自动开启摄像头或校准，然后退出")
+    parser.add_argument("--source", metavar="SOURCE", type=parse_source,
+                        help="预选输入：摄像头编号（0、camera:1）或视频文件路径；点击开始后才打开")
     args = parser.parse_args()
     if args.verify_model:
         from sitwell_desktop.vision.diagnostics import verify_model
@@ -59,8 +105,9 @@ def main():
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QFont, QFontDatabase
     from PySide6.QtWidgets import QApplication, QMessageBox
-    from sitwell_desktop.ui.main_window import MainWindow
+
     from sitwell_desktop.instance import InstanceGate
+    from sitwell_desktop.ui.main_window import MainWindow
 
     app = QApplication(sys.argv[:1])
     app.setApplicationName("坐伴 SitWell")
@@ -72,6 +119,7 @@ def main():
     if not QFontDatabase.families():
         import os
         from pathlib import Path
+
         from PySide6.QtCore import QByteArray
         font_root = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
         for name in ("msyh.ttc", "msyhbd.ttc", "segoeui.ttf"):
@@ -88,51 +136,20 @@ def main():
     sys.excepthook = make_error_reporter(log_path)
     window = MainWindow()
     window.shutdown_ready.connect(app.quit)
-    gate.serve(window._activate_existing_window)
+    gate.serve(window.activate_existing_window)
     window.show()
+    if args.source is not None:
+        window.posture_page.select_source(args.source)
     if args.demo:
-        window.source_combo.setCurrentIndex(1)
-        window.source_badge.setText("演示已选 · 点击开始")
-        window._status("已选择合成数据演示。进入坐姿陪伴，点击开始坐姿守护后再完成校准。")
+        window.posture_page.select_source(None)
+        window.posture_page.show_demo_selected()
+        window.status("已选择合成数据演示。进入坐姿陪伴，点击开始坐姿守护后再完成校准。")
     if args.screenshot:
         QTimer.singleShot(900, lambda: window.grab().save(args.screenshot))
     if args.verify_startup:
-        def check_startup():
-            import json
-            from pathlib import Path
-            checks = dict(camera_not_started=window.worker is None,
-                          guard_not_started=not window.active,
-                          no_calibration_popup=window.calibration_dialog is None,
-                          details_collapsed=not window.details_toggle.isChecked(),
-                          focus_removed=not hasattr(window, "focus_timer"),
-                          health_tools_available=hasattr(window, "water_reminder"),
-                          phone_listener_off=window.phone_panel.server is None,
-                          session_not_started=window.session_id is None,
-                          separate_pages=window.pages.count() == 7,
-                          starts_on_overview=window.pages.currentIndex() == window.PAGE_HOME)
-            window.home_links["review"].click()
-            checks["review_card_opens_page"] = window.pages.currentIndex() == window.PAGE_REVIEW
-            checks["review_button_on_page"] = window.pages.currentWidget().isAncestorOf(window.review_panel.button)
-            window.home_button.click()
-            window.home_links["link"].click()
-            checks["link_card_opens_page"] = window.pages.currentIndex() == window.PAGE_LINK
-            panel = window.phone_panel
-            panel.address.addItem("127.0.0.1")
-            panel.address.setCurrentText("127.0.0.1")
-            panel.toggle.setEnabled(True)
-            panel.toggle.click()
-            checks["phone_listener_starts"] = panel.server is not None
-            checks["phone_pairing_qr_shown"] = panel.qr.isVisible() and not panel.qr.pixmap().isNull()
-            error = panel.status.text() if not checks["phone_listener_starts"] else None
-            panel.close()
-            target = Path(args.verify_startup)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps(dict(passed=all(checks.values()), checks=checks, pairing_error=error), indent=2), encoding="utf-8")
-            window._request_exit()
-            app.exit(0 if all(checks.values()) else 1)
-        QTimer.singleShot(1200, check_startup)
+        QTimer.singleShot(1200, lambda: app.exit(verify_startup(window, args.verify_startup)))
     if args.quit_after:
-        QTimer.singleShot(int(args.quit_after * 1000), window._request_exit)
+        QTimer.singleShot(int(args.quit_after * 1000), window.request_exit)
     try:
         code = app.exec()
     finally:
@@ -149,6 +166,7 @@ def run():
     except Exception:
         # Frozen windowed builds have no stderr. Preserve startup tracebacks too.
         import traceback
+
         from sitwell_desktop.paths import data_root
         failure = traceback.format_exc()
         (data_root() / "startup-error.txt").write_text(failure, encoding="utf-8")
@@ -157,7 +175,7 @@ def run():
         if os.name == "nt" and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, "启动失败，详细信息已保存到：\n" + str(data_root() / "startup-error.txt"), "坐伴启动失败", 0x10)
-        raise SystemExit(1)
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

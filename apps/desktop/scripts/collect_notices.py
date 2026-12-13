@@ -1,10 +1,10 @@
 """Preserve original distribution notices alongside the portable application."""
-from importlib import metadata
 import argparse
 import json
-from pathlib import Path
 import shutil
 import sys
+from importlib import metadata
+from pathlib import Path
 
 
 def main():

@@ -3,7 +3,7 @@ import hashlib
 import os
 import time
 
-from PySide6.QtCore import QObject, QLockFile
+from PySide6.QtCore import QLockFile, QObject
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 

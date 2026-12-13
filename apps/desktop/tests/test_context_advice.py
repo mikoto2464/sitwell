@@ -1,4 +1,5 @@
 import pytest
+
 from sitwell_desktop.posture.engine import Decision
 from sitwell_desktop.wellbeing import posture_advice
 
@@ -32,8 +33,7 @@ def test_whole_frame_distance_change_does_not_get_called_slouching():
 
 def test_unified_actions_and_recovery_remove_corrective_advice():
     sample = decision(condition_head_drop=1)
-    assert "书本" in posture_advice(sample, mode="reading")[2][0]
-    assert "屏幕" in posture_advice(sample, mode="screen")[2][0]
+    assert "屏幕或书本" in posture_advice(sample)[2][0]
     sample.reasons = []
     assert "未达到提醒条件" in posture_advice(sample)[0]
     assert posture_advice(sample)[2] == ()

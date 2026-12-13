@@ -1,5 +1,5 @@
-from sitwell_desktop.wellbeing import Reminder, posture_advice
 from sitwell_desktop.posture.engine import Decision
+from sitwell_desktop.wellbeing import Reminder, posture_advice
 
 
 def test_reminder_notifies_once_until_acknowledged_or_snoozed():

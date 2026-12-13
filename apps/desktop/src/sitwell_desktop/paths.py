@@ -5,9 +5,9 @@ and user data under ``apps/desktop/data/``.
 PyInstaller build: resources are unpacked to ``sys._MEIPASS``; user data sits in
 ``data/`` next to the executable.  ``SITWELL_DATA_DIR`` overrides the data root.
 """
-from pathlib import Path
 import os
 import sys
+from pathlib import Path
 
 _FROZEN = getattr(sys, "frozen", False)
 _SOURCE_ROOT = Path(__file__).resolve().parents[2]  # apps/desktop

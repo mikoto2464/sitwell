@@ -9,8 +9,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from sitwell_desktop.app import make_error_reporter
-from sitwell_desktop.posture.engine import Features, Decision
+from sitwell_desktop.posture.engine import Decision, Features
 from sitwell_desktop.ui.main_window import MainWindow
+from sitwell_desktop.ui.pages import Page
 
 
 @pytest.fixture(scope="module")
@@ -24,24 +25,24 @@ def window(app, tmp_path, monkeypatch):
     w = MainWindow()
     w.timer.stop()
     yield w
-    w._request_exit()
+    w.request_exit()
 
 
 def test_indefinite_pause_processes_continuous_bad_frames_and_resumes(window):
     w = window
     reference = Features(.65, 0, 0, .3)
-    w.engine.baseline = reference
-    w.engine._smooth = lambda features, dt: features
+    w.session.engine.baseline = reference
+    w.session.engine._smooth = lambda features, dt: features
     bad = replace(reference, head_height=.2, head_offset=.4, shoulder_tilt=12)
-    w._pause_posture_reminders()
+    w.quiet.pause_posture()
     for tick in range(200):
-        decision = w.engine.update(bad, tick*.1)
-        w._render_decision(decision)
+        decision = w.session.engine.update(bad, tick*.1)
+        w.posture_page.render_decision(decision)
         assert decision.state == "snoozed" and not decision.alert
         assert "已暂停提醒" in decision.detail and "inf" not in decision.detail
-    assert w.engine.alert_count == 0 and w.engine.valid_seconds > 19
-    w._resume_posture_reminders()
-    assert w.engine.update(bad, 20).alert
+    assert w.session.engine.alert_count == 0 and w.session.engine.valid_seconds > 19
+    w.quiet.resume_posture()
+    assert w.session.engine.update(bad, 20).alert
 
 
 @pytest.mark.parametrize("size", [(1120, 740), (1380, 900)])
@@ -50,18 +51,18 @@ def test_live_advice_and_inline_feedback_preserve_scroll_and_geometry(window, ap
     w = window
     w.resize(*size)
     w.show()
-    w._page(w.PAGE_POSTURE)
-    w.details_toggle.setChecked(details)
-    w.active = True
+    w.show_page(Page.POSTURE)
+    w.posture_page.details_toggle.setChecked(details)
+    w.session.active = True
     QTest.qWait(25)
-    scroll = w.pages.widget(w.PAGE_POSTURE)
+    scroll = w.pages.widget(Page.POSTURE)
     bar = scroll.verticalScrollBar()
     bar.setValue(min(123, bar.maximum()))
 
     def layout():
         QTest.qWait(25)
         return (bar.value(), bar.maximum(), scroll.widget().height(),
-                w.posture_settings_button.y(), w.feedback_box.geometry().getRect())
+                w.posture_page.settings_button.y(), w.feedback.panel.geometry().getRect())
 
     before = layout()
     decisions = [
@@ -78,19 +79,19 @@ def test_live_advice_and_inline_feedback_preserve_scroll_and_geometry(window, ap
         Decision("tracking", "恢复正常", "已恢复", calibrated=True, metrics={"recovery_seconds": 1}),
     ]
     for decision in decisions:
-        w._render_decision(decision)
-        w._render_coach(decision, force=True)
+        w.posture_page.render_decision(decision)
+        w.posture_page.render_coach(decision, force=True)
         assert layout() == before
     sid = w.store.start("demo", "unified")
     event = w.store.event(sid, "alert", "头部降低 / 头肩偏移 / 肩线变化", 6)
-    w._present_inline_alert(event)
+    w.feedback.present_inline(event)
     assert layout() == before
-    w.feedback_next_at = 0
-    assert w._prompt_feedback(event)
+    w.feedback.next_prompt_at = 0
+    assert w.feedback.prompt(event)
     assert layout() == before
-    w.feedback_buttons[0].click()
+    w.feedback.panel.buttons[0].click()
     assert layout() == before
-    w._dismiss_feedback()
+    w.feedback.dismiss()
     assert layout() == before
 
 

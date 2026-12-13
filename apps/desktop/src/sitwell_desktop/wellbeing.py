@@ -1,8 +1,23 @@
-"""Local companion clocks and gentle, non-diagnostic posture suggestions."""
-from dataclasses import dataclass
+"""Local companion clocks and gentle, non-diagnostic posture suggestions.
+
+Everything here is Qt-free so reminder state can later be mirrored to a sync
+server without touching the UI.
+"""
+from __future__ import annotations
+
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 CONFIRM_COOLDOWN_SECONDS = 300
+REMINDER_KINDS: tuple[str, ...] = ("water", "move")
+DEFAULT_MINUTES = {"water": 30, "move": 45}
+MINUTES_RANGE = (5, 180)
+REMINDER_NOTICES = {
+    "water": ("坐伴 · 喝点水", "手边有水的话，喝几口吧。"),
+    "move": ("坐伴 · 起身活动", "方便时换个姿势，起身走动一小会儿。"),
+}
 
 
 class AdvicePresenter:
@@ -72,7 +87,105 @@ class Reminder:
         return max(0, math.ceil((self.deadline or now)-now))
 
 
-def posture_advice(decision, variant=0, mode="screen"):
+def _bounded(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+class HealthReminders:
+    """Water/move reminders, today's confirmation counts and confirmation cooldowns.
+
+    ``now`` is a monotonic clock; ``wall_now`` is epoch seconds (persisted cooldowns).
+    Unknown keys in the stored preference dict are preserved on save.
+    """
+
+    def __init__(self, prefs: dict[str, Any] | None, now: float, wall_now: float, today: str):
+        prefs = dict(prefs) if isinstance(prefs, dict) else {}
+        self._preferences = prefs
+        self.reminders = {
+            kind: Reminder(_bounded(prefs.get(f"{kind}_minutes", DEFAULT_MINUTES[kind]), DEFAULT_MINUTES[kind], *MINUTES_RANGE),
+                           bool(prefs.get(f"{kind}_enabled", True)))
+            for kind in REMINDER_KINDS}
+        for reminder in self.reminders.values():
+            reminder.restart(now)
+        raw_expiry = prefs.get("confirmation_expiry", {})
+        self.confirmation_expiry: dict[str, float] = {}
+        for kind, reminder in self.reminders.items():
+            expiry = raw_expiry.get(kind) if isinstance(raw_expiry, dict) else None
+            if isinstance(expiry, (int, float)) and math.isfinite(expiry) and expiry > wall_now:
+                remaining = min(CONFIRM_COOLDOWN_SECONDS, expiry - wall_now)
+                reminder.confirm_after = now + remaining
+                self.confirmation_expiry[kind] = wall_now + remaining
+        self.today = today
+        self.counts = {f"{kind}_count": _bounded(prefs.get(f"{kind}_count", 0), 0, 0, 9999) if prefs.get("day") == today else 0
+                       for kind in REMINDER_KINDS}
+
+    def reminder(self, kind: str) -> Reminder:
+        return self.reminders[kind]
+
+    def count(self, kind: str) -> int:
+        return self.counts[f"{kind}_count"]
+
+    def preferences(self) -> dict[str, Any]:
+        for kind, reminder in self.reminders.items():
+            self._preferences[f"{kind}_minutes"] = reminder.minutes
+            self._preferences[f"{kind}_enabled"] = reminder.enabled
+        self._preferences.update(day=self.today, confirmation_expiry=dict(self.confirmation_expiry), **self.counts)
+        return self._preferences
+
+    def roll_day(self, today: str) -> bool:
+        """Reset daily counts when the local date changes."""
+        if today == self.today:
+            return False
+        self.today = today
+        self.counts = {f"{kind}_count": 0 for kind in REMINDER_KINDS}
+        return True
+
+    def tick(self, now: float) -> list[str]:
+        """Return reminders that became due at ``now`` (each fires once)."""
+        return [kind for kind, reminder in self.reminders.items() if reminder.tick(now)]
+
+    def configure(self, kind: str, minutes: int, enabled: bool, now: float) -> bool:
+        reminder = self.reminders[kind]
+        if (int(minutes), bool(enabled)) == (reminder.minutes, reminder.enabled):
+            return False
+        reminder.configure(minutes, enabled, now)
+        return True
+
+    def snooze(self, kind: str, now: float) -> None:
+        self.reminders[kind].snooze(now)
+
+    def confirm(self, kind: str, now: float, wall_now: float,
+                persist: Callable[[bool, dict[str, Any]], None]) -> bool:
+        """Record a confirmation; ``persist(was_due, preferences)`` must store it.
+
+        Returns False during the confirmation cooldown. If ``persist`` raises,
+        counts and cooldowns are rolled back and the exception propagates.
+        """
+        reminder = self.reminders[kind]
+        if reminder.confirmation_remaining(now):
+            return False
+        was_due = reminder.due
+        previous_expiry = self.confirmation_expiry.get(kind)
+        self.confirmation_expiry[kind] = wall_now + CONFIRM_COOLDOWN_SECONDS
+        self.counts[f"{kind}_count"] += 1
+        try:
+            persist(was_due, self.preferences())
+        except Exception:
+            self.counts[f"{kind}_count"] -= 1
+            if previous_expiry is None:
+                self.confirmation_expiry.pop(kind)
+            else:
+                self.confirmation_expiry[kind] = previous_expiry
+            raise
+        reminder.confirm_after = now + CONFIRM_COOLDOWN_SECONDS
+        reminder.restart(now)
+        return True
+
+
+def posture_advice(decision):
     if decision.state == "idle":
         return "尚未开启", "", ()
     if decision.state == "holding":
@@ -84,7 +197,8 @@ def posture_advice(decision, variant=0, mode="screen"):
     if not decision.reasons:
         return "当前变化未达到提醒条件", "", ()
     m = decision.metrics
-    changed = lambda name: bool(m.get("condition_"+name))
+    def changed(name):
+        return bool(m.get("condition_"+name))
     head_only = bool(m.get("head_only"))
     approach = m.get("approach_ratio", 1)-1
     face_distance = m.get("face_distance_change", 0)

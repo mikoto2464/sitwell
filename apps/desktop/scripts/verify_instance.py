@@ -2,17 +2,17 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from PySide6.QtCore import QCoreApplication
+
 from sitwell_desktop import __version__
 from sitwell_desktop.instance import InstanceGate
-from PySide6.QtCore import QCoreApplication
 
 
 def main():

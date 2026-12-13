@@ -1,27 +1,39 @@
+# Build the Windows package with uv + PyInstaller.
+#   pwsh -File apps/desktop/scripts/build.ps1                    # portable folder dist\SitWell
+#   pwsh -File apps/desktop/scripts/build.ps1 -IncludeQwen       # ... with the local AI review model
+#   pwsh -File apps/desktop/scripts/build.ps1 -Standalone -IncludeQwen -DistPath output
+# DistPath is relative to apps/desktop and must stay inside it.
 param([string]$DistPath = 'dist', [switch]$Standalone, [switch]$IncludeQwen)
 $ErrorActionPreference = 'Stop'
-$projectRoot = Split-Path -Parent $PSScriptRoot
-Set-Location -LiteralPath $projectRoot
-$pythonPath = Join-Path $projectRoot '.venv\Scripts\python.exe'
-if (-not (Test-Path -LiteralPath $pythonPath)) { throw 'Run the installer first.' }
-if (-not (Test-Path -LiteralPath 'models\pose_landmarker_lite.task')) { throw 'Download the model first.' }
-if (-not (Test-Path -LiteralPath 'models\face_landmarker.task')) { throw 'Download the face model first.' }
-$env:MPLCONFIGDIR = Join-Path $projectRoot 'tmp\mpl-build'
+$desktopRoot = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent (Split-Path -Parent $desktopRoot)
+$specPath = Join-Path $desktopRoot 'packaging\SitWell.spec'
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { throw 'uv is required. Install it from https://docs.astral.sh/uv/ and run scripts\install.ps1.' }
+Set-Location -LiteralPath $repoRoot
+# The workspace root is virtual: extras must be requested across workspace members.
+& uv sync --all-packages --extra build
+if ($LASTEXITCODE -ne 0) { throw 'uv sync --all-packages --extra build failed.' }
+$models = Join-Path $desktopRoot 'assets\models'
+if (-not (Test-Path -LiteralPath (Join-Path $models 'pose_landmarker_lite.task'))) { throw 'Download the pose model first (scripts\install.ps1).' }
+if (-not (Test-Path -LiteralPath (Join-Path $models 'face_landmarker.task'))) { throw 'Download the face model first (scripts\install.ps1).' }
+$env:MPLCONFIGDIR = Join-Path $desktopRoot 'tmp\mpl-build'
 $env:MPLBACKEND = 'Agg'
-$distRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot $DistPath))
-if (-not $distRoot.StartsWith($projectRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Build output must stay inside the project.' }
+$distRoot = [System.IO.Path]::GetFullPath((Join-Path $desktopRoot $DistPath))
+if (-not $distRoot.StartsWith($desktopRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Build output must stay inside apps\desktop.' }
+$collectNotices = Join-Path $PSScriptRoot 'collect_notices.py'
+$specArgs = @()
+if ($IncludeQwen) { $specArgs += '--include-qwen' }
 if ($Standalone) {
-    $version = & $pythonPath -c 'from sitwell import __version__; print(__version__)'
+    $version = & uv run --no-sync python -c 'from sitwell_desktop import __version__; print(__version__)'
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Could not read application version.' }
     $variant = if ($IncludeQwen) { 'WithQwen' } else { 'NoQwen' }
     $name = "SitWell-$version-Windows-x64-$variant"
-    $workRoot = Join-Path $projectRoot ('tmp\standalone-' + $version + '-' + $variant)
+    $workRoot = Join-Path $desktopRoot ('tmp\standalone-' + $version + '-' + $variant)
     $licenseRoot = Join-Path $workRoot 'THIRD_PARTY_LICENSES'
-    & $pythonPath tools/collect_notices.py --destination $licenseRoot
+    & uv run --no-sync python $collectNotices --destination $licenseRoot
     if ($LASTEXITCODE -ne 0) { throw 'Could not collect third-party notices.' }
-    $bundleArgs = @('--standalone-name', $name, '--notices', $licenseRoot)
-    if ($IncludeQwen) { $bundleArgs += '--include-qwen' }
-    & $pythonPath -m PyInstaller --noconfirm --distpath $distRoot --workpath (Join-Path $workRoot 'build') SitWell.spec -- @bundleArgs
+    $specArgs += @('--standalone-name', $name, '--notices', $licenseRoot)
+    & uv run --no-sync pyinstaller --noconfirm --distpath $distRoot --workpath (Join-Path $workRoot 'build') $specPath -- @specArgs
     if ($LASTEXITCODE -ne 0) { throw 'Standalone packaging failed.' }
     Write-Host ('Built ' + (Join-Path $distRoot ($name + '.exe'))) -ForegroundColor Green
     return
@@ -30,13 +42,13 @@ $portableRoot = Join-Path $distRoot 'SitWell'
 $portableData = Join-Path $portableRoot 'data'
 $dataBackup = $null
 if (Test-Path -LiteralPath $portableData) {
-    $dataBackup = Join-Path $projectRoot ('Backup\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-build-data')
+    $dataBackup = Join-Path $desktopRoot ('Backup\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-build-data')
     New-Item -ItemType Directory -Path $dataBackup -Force | Out-Null
     Copy-Item -LiteralPath $portableData -Destination (Join-Path $dataBackup 'data') -Recurse
     Write-Host ('Preserved existing user data: ' + $dataBackup)
 }
 try {
-    & $pythonPath -m PyInstaller --noconfirm --distpath $distRoot SitWell.spec
+    & uv run --no-sync pyinstaller --noconfirm --distpath $distRoot --workpath (Join-Path $desktopRoot 'tmp\build') $specPath -- @specArgs
     if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 } finally {
     if ($dataBackup) {
@@ -45,15 +57,14 @@ try {
         Write-Host 'Restored existing user data.'
     }
 }
-$reviewModel = Join-Path $projectRoot 'review-model'
-if ($IncludeQwen) {
-    if (-not (Test-Path -LiteralPath (Join-Path $reviewModel 'qwen3-0.6b-q4.gguf'))) { throw 'Qwen model missing.' }
-    Copy-Item -LiteralPath $reviewModel -Destination (Join-Path $portableRoot '_internal') -Recurse -Force
+foreach ($doc in 'README.md', 'THIRD_PARTY_NOTICES.md') {
+    $docPath = Join-Path $repoRoot $doc
+    if (Test-Path -LiteralPath $docPath) { Copy-Item -LiteralPath $docPath -Destination $portableRoot -Force }
 }
-Copy-Item -LiteralPath 'README.md','TESTING.md','THIRD_PARTY_NOTICES.md','TEST_REPORT.md' -Destination $portableRoot -Force
-# Use a Unicode code-point filename so this script also works in Windows PowerShell 5.
+# The help file is bundled into _internal for the app; also place a visible copy
+# next to the EXE. Unicode code points keep Windows PowerShell 5 happy.
 $quickStartName = ([char]0x5148).ToString() + [char]0x770B + [char]0x8FD9 + [char]0x91CC + '.txt'
-Copy-Item -LiteralPath $quickStartName -Destination $portableRoot -Force
-& $pythonPath tools/collect_notices.py --destination (Join-Path $portableRoot 'THIRD_PARTY_LICENSES')
+Copy-Item -LiteralPath (Join-Path $desktopRoot ('packaging\' + $quickStartName)) -Destination $portableRoot -Force
+& uv run --no-sync python $collectNotices --destination (Join-Path $portableRoot 'THIRD_PARTY_LICENSES')
 if ($LASTEXITCODE -ne 0) { throw 'Could not collect third-party notices.' }
 Write-Host ('Built ' + (Join-Path $portableRoot 'SitWell.exe') + '. Keep the entire SitWell folder together.') -ForegroundColor Green

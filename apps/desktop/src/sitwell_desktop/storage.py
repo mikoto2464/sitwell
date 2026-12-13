@@ -1,47 +1,78 @@
 """Local SQLite sessions. No images, landmarks, names, or cloud calls."""
 import csv
-from datetime import datetime, timedelta, timezone
 import json
-from pathlib import Path
+import logging
 import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+# Version 1 is the layout shipped up to v0.20 (created without a user_version).
+# Existing user databases report user_version 0 and already contain these tables;
+# ``CREATE ... IF NOT EXISTS`` keeps the step idempotent for them.
+_SCHEMA_V1 = (
+    """CREATE TABLE IF NOT EXISTS sessions (
+        id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT,
+        source TEXT NOT NULL, mode TEXT NOT NULL, valid_seconds REAL DEFAULT 0,
+        deviation_seconds REAL DEFAULT 0, alerts INTEGER DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS events (
+        id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL,
+        elapsed_seconds REAL NOT NULL)""",
+    "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    """CREATE TABLE IF NOT EXISTS alert_feedback (
+        alert_event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS health_confirmations (
+        id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL,
+        source TEXT NOT NULL, was_due INTEGER NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS health_confirmations_date ON health_confirmations(created_at)",
+)
+
+# MIGRATIONS[n] upgrades a database from version n-1 to n. Append new steps
+# (e.g. sync columns / an outbox table) and bump SCHEMA_VERSION; never edit old ones.
+MIGRATIONS: dict[int, tuple[str, ...]] = {1: _SCHEMA_V1}
+SCHEMA_VERSION = max(MIGRATIONS)
+
+
+def schema_version(db: sqlite3.Connection) -> int:
+    return db.execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate(db: sqlite3.Connection, target: int = SCHEMA_VERSION) -> int:
+    """Apply pending migrations, one transaction per version. Returns the new version.
+
+    A database written by a newer release is left untouched (migrations are additive).
+    """
+    version = schema_version(db)
+    if version > target:
+        logging.warning("Database schema %s is newer than supported %s", version, target)
+        return version
+    for step in range(version + 1, target + 1):
+        with db:
+            for statement in MIGRATIONS[step]:
+                db.execute(statement)
+            db.execute(f"PRAGMA user_version={step:d}")
+    return schema_version(db)
 
 
 class Store:
+    """GUI-thread SQLite access for sessions, events, feedback, health and settings."""
+
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript("""
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS sessions (
-                id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT,
-                source TEXT NOT NULL, mode TEXT NOT NULL, valid_seconds REAL DEFAULT 0,
-                deviation_seconds REAL DEFAULT 0, alerts INTEGER DEFAULT 0
-            );
-            CREATE TABLE IF NOT EXISTS events (
-                id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL,
-                created_at TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL,
-                elapsed_seconds REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS alert_feedback (
-                alert_event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS health_confirmations (
-                id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL,
-                source TEXT NOT NULL, was_due INTEGER NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS health_confirmations_date ON health_confirmations(created_at);
-        """)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        migrate(self.db)
         # A process can be killed; unclosed rows remain explicitly interrupted.
         self.db.execute("UPDATE sessions SET ended_at='interrupted' WHERE ended_at IS NULL")
         self.db.commit()
+        self.closed = False
 
     def start(self, source: str, mode: str) -> int:
         cur = self.db.execute("INSERT INTO sessions(started_at,source,mode) VALUES (?,?,?)", (utc_now(), source, mode))
@@ -90,7 +121,7 @@ class Store:
 
     def today_camera_summary(self, active_id, engine):
         # Sessions belong to their local start date, like the history view.
-        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
         lower = midnight.isoformat(timespec="seconds")
         rows = self.db.execute(
             "SELECT id, valid_seconds, deviation_seconds, alerts FROM sessions WHERE source='camera' AND started_at>=?",
@@ -125,7 +156,7 @@ class Store:
     def review_events(self, day):
         # The DB stores UTC; a review uses the host's local calendar day.
         start = datetime.fromisoformat(day)
-        bounds = tuple(bound.astimezone(timezone.utc).isoformat(timespec="seconds")
+        bounds = tuple(bound.astimezone(UTC).isoformat(timespec="seconds")
                        for bound in (start, start + timedelta(days=1)))
         health = self.db.execute(
             "SELECT created_at,kind,source,was_due FROM health_confirmations "
@@ -160,4 +191,6 @@ class Store:
         self.db.commit()
 
     def close(self):
-        self.db.close()
+        if not self.closed:
+            self.closed = True
+            self.db.close()
