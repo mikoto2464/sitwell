@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-from sitwell_desktop.vision.demo import demo_points
 from sitwell_desktop.posture.engine import extract_features
+from sitwell_desktop.vision.camera import CaptureLoop
+from sitwell_desktop.vision.demo import demo_points
 from sitwell_desktop.vision.observations import extract_observation
-from sitwell_desktop.vision.camera import CameraWorker
 
 
 def test_default_observation_uses_original_landmarks_without_any_contour(monkeypatch):
@@ -45,6 +45,9 @@ def test_unknown_method_cannot_silently_select_another_basis():
         extract_observation([], None, None, 640, 480, "typo")
 
 
-def test_worker_defaults_to_landmarks():
-    worker = CameraWorker(None)
-    assert worker.tracking_method == "landmarks"
+def test_capture_loop_defaults_to_landmarks_and_camera_zero():
+    loop = CaptureLoop(None)
+    assert loop.tracking_method == "landmarks"
+    assert loop.source.kind == "camera" and loop.source.camera_index == 0
+    with pytest.raises(ValueError):
+        CaptureLoop(None, 0, "typo")

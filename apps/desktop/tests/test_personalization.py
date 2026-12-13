@@ -6,7 +6,6 @@ import pytest
 from sitwell_desktop.posture.engine import Features, PostureEngine, Settings
 from sitwell_desktop.posture.personalization import fit_contrast, noise_estimate
 
-
 REF = Features(.65, 0, 0, .30, .4, .4, .35, .205)
 PROBLEM = replace(REF, shoulder_span=.27, shoulder_level=.43, head_level=.235)
 

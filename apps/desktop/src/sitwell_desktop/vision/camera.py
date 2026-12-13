@@ -1,132 +1,141 @@
-"""Camera/model work stays off the Qt GUI thread."""
-import os
-from multiprocessing import get_context
+"""Capture + inference in a separate process, results back over a Pipe.
+
+``CaptureLoop`` is a plain (non-Qt) loop: read a frame from a ``FrameReader``,
+run ``LandmarkDetector``, pass landmarks through ``ObservationTracker`` and emit
+one payload per frame. ``CameraProcess`` runs it in a spawned subprocess so a
+stuck camera driver can be terminated, and re-emits results as Qt signals.
+
+Frame payload (dict), unchanged for the UI::
+
+    image          RGB ndarray (mirrored, width <= 960)
+    points         33 display landmarks (held ones have ``held=True``)
+    features       posture.features.Features or None
+    reason         str (why unavailable / what is held / head-only note)
+    latency_ms     processing time of this frame
+    timestamp      time.monotonic() seconds after processing
+    tracking_method "landmarks" | "upper_contour"
+    held           {group name: seconds held} (empty when everything is live)
+"""
 import time
-from PySide6.QtCore import QObject, QThread, QTimer, Signal
+from multiprocessing import get_context
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from sitwell_desktop.vision.observations import TRACKING_METHODS
+from sitwell_desktop.vision.sources import FrameReader, SourceSpec, as_source
 from sitwell_desktop.vision.tracking import ObservationTracker
 
+MAX_IMAGE_WIDTH = 960
+RESIZED_WIDTH = 640
 
-class CameraWorker(QThread):
-    frame_ready = Signal(object)
-    status = Signal(str)
-    failed = Signal(str)
 
-    def __init__(self, model, camera_index: int = 0, source_file: str | None = None, tracking_method="landmarks"):
-        super().__init__()
-        self.model = model
-        self.camera_index = camera_index
-        self.source_file = source_file
-        if tracking_method not in ("landmarks", "upper_contour"):
+class MonotonicMs:
+    """Strictly increasing millisecond stamps for MediaPipe VIDEO mode."""
+
+    def __init__(self):
+        self.last = None
+
+    def __call__(self, seconds: float) -> int:
+        stamp = int(seconds * 1000)
+        if self.last is not None and stamp <= self.last:
+            stamp = self.last + 1
+        self.last = stamp
+        return stamp
+
+
+def _default_detector(model, tracking_method):
+    from sitwell_desktop.vision.detector import LandmarkDetector
+    return LandmarkDetector(model, tracking_method=tracking_method)
+
+
+class CaptureLoop:
+    """Read -> detect -> track -> emit, until ``should_stop()`` or the source ends.
+
+    ``emit(kind, value)`` receives ``("status", str)``, ``("frame", dict)`` and
+    ``("failed", str)``. Detector, reader factory and clock are injectable for tests.
+    """
+
+    def __init__(self, model, source: "SourceSpec | int" = 0, tracking_method="landmarks", *,
+                 emit=None, should_stop=None, detector_factory=None, reader_factory=None,
+                 clock=time.monotonic, sleep=time.sleep):
+        if tracking_method not in TRACKING_METHODS:
             raise ValueError("Unknown tracking method")
+        self.model = model
+        self.source = as_source(source)
         self.tracking_method = tracking_method
+        self.emit = emit or (lambda kind, value: None)
+        self.should_stop = should_stop or (lambda: False)
+        self.detector_factory = detector_factory or _default_detector
+        self.reader_factory = reader_factory or (lambda spec: FrameReader(
+            spec, clock=clock, sleep=sleep, should_stop=self.should_stop))
+        self.clock = clock
 
     def run(self):
-        cap = None
-        landmarker = None
-        face_landmarker = None
+        import cv2
+        reader = detector = None
         tracker = ObservationTracker(self.tracking_method)
+        stamps = MonotonicMs()
         try:
-            from sitwell_desktop.paths import data_root, face_model_path
-            os.environ.setdefault("MPLCONFIGDIR", str(data_root() / "matplotlib"))
-            os.environ.setdefault("MPLBACKEND", "Agg")
-            import cv2
-            import mediapipe as mp
-            from mediapipe.tasks import python
-            from mediapipe.tasks.python import vision
-
-            if not self.model.exists():
-                raise RuntimeError("缺少姿态模型，请运行「安装依赖.bat」下载模型。")
-            self.status.emit("正在加载本地姿态模型…")
-            options = vision.PoseLandmarkerOptions(
-                base_options=python.BaseOptions(model_asset_path=str(self.model)),
-                running_mode=vision.RunningMode.VIDEO,
-                num_poses=1,
-                min_pose_detection_confidence=0.6,
-                min_pose_presence_confidence=0.6,
-                min_tracking_confidence=0.6,
-                output_segmentation_masks=self.tracking_method == "upper_contour",
-            )
-            landmarker = vision.PoseLandmarker.create_from_options(options)
-            if self.isInterruptionRequested():
+            self.emit("status", "正在加载本地姿态模型…")
+            detector = self.detector_factory(self.model, self.tracking_method)
+            if self.should_stop():
                 return
-            face_landmarker = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
-                base_options=python.BaseOptions(model_asset_path=str(face_model_path())),
-                running_mode=vision.RunningMode.VIDEO, num_faces=1,
-                min_face_detection_confidence=.6, min_face_presence_confidence=.6,
-                min_tracking_confidence=.6))
-            if self.isInterruptionRequested():
-                return
-            self.status.emit("正在打开摄像头…")
-            cap = cv2.VideoCapture(self.source_file if self.source_file else self.camera_index,
-                                   cv2.CAP_ANY if self.source_file or os.name != "nt" else cv2.CAP_DSHOW)
-            if not cap.isOpened():
-                raise RuntimeError("无法打开摄像头。请关闭占用摄像头的软件，检查 Windows 摄像头权限，或更换摄像头编号。")
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-            failures = 0
-            last_ms = -1
-            while not self.isInterruptionRequested():
+            reader = self.reader_factory(self.source)
+            self.emit("status", reader.opening_message())
+            reader.open()
+            while not self.should_stop():
+                image = reader.read()
+                if image is None:
+                    if not self.should_stop():
+                        self.emit("status", f"{self.source.label()} 已播放完毕")
+                    return
                 tick = time.perf_counter()
-                ok, image = cap.read()
-                if not ok:
-                    failures += 1
-                    if self.source_file:
-                        return
-                    if failures >= 12:
-                        raise RuntimeError("摄像头画面中断。请检查连接，再重新开始。")
-                    self.msleep(50)
-                    continue
-                failures = 0
-                image = cv2.flip(image, 1)
+                image = cv2.flip(image, 1)  # mirror, like a selfie preview
                 h, w = image.shape[:2]
-                if w > 960:
-                    image = cv2.resize(image, (640, round(h * 640 / w)))
+                if w > MAX_IMAGE_WIDTH:
+                    image = cv2.resize(image, (RESIZED_WIDTH, round(h * RESIZED_WIDTH / w)))
                 rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-                stamp = max(last_ms + 1, int(time.monotonic() * 1000))
-                last_ms = stamp
-                mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-                result = landmarker.detect_for_video(mp_image, stamp)
-                face_result = face_landmarker.detect_for_video(mp_image, stamp)
-                points = result.pose_landmarks[0] if result.pose_landmarks else []
-                world = result.pose_world_landmarks[0] if result.pose_world_landmarks else None
-                mask = result.segmentation_masks[0].numpy_view() if result.segmentation_masks else None
-                face_points = face_result.face_landmarks[0] if face_result.face_landmarks else []
-                features, reason, points, held = tracker.observe(points, world, mask, rgb.shape[1], rgb.shape[0], face_points, time.monotonic())
-                elapsed = time.perf_counter() - tick
-                self.frame_ready.emit({
+                found = detector.detect(rgb, stamps(self.clock()))
+                features, reason, points, held = tracker.observe(
+                    found.points, found.world, found.mask, rgb.shape[1], rgb.shape[0], found.face_points, self.clock())
+                self.emit("frame", {
                     "image": rgb, "points": points, "features": features, "reason": reason,
-                    "latency_ms": elapsed * 1000, "timestamp": time.monotonic(),
+                    "latency_ms": (time.perf_counter() - tick) * 1000, "timestamp": self.clock(),
                     "tracking_method": self.tracking_method,
                     "held": held,
                 })
-                self.msleep(max(1, int((1 / 12 - elapsed) * 1000)))
         except Exception as exc:
-            if not self.isInterruptionRequested():
-                self.failed.emit(str(exc))
+            if not self.should_stop():
+                self.emit("failed", str(exc))
         finally:
-            if cap is not None:
-                cap.release()
-            if landmarker is not None:
-                landmarker.close()
-            if face_landmarker is not None:
-                face_landmarker.close()
+            if reader is not None:
+                reader.close()
+            if detector is not None:
+                detector.close()
 
 
-def _capture_in_process(connection, stopping, model, camera_index, tracking_method):
-    class Worker(CameraWorker):
-        def isInterruptionRequested(self):
-            return stopping.is_set()
+def _capture_in_process(connection, stopping, model, source, tracking_method):
+    broken = []
+
+    def send(kind, value):
+        if broken:
+            return
+        try:
+            connection.send((kind, value))
+        except (BrokenPipeError, EOFError, OSError):
+            broken.append(True)  # GUI side went away: stop quietly.
 
     with connection:
-        worker = Worker(model, camera_index, tracking_method=tracking_method)
-        worker.frame_ready.connect(lambda frame: connection.send(("frame", frame)))
-        worker.status.connect(lambda message: connection.send(("status", message)))
-        worker.failed.connect(lambda message: connection.send(("failed", message)))
-        worker.run()
+        CaptureLoop(model, source, tracking_method, emit=send,
+                    should_stop=lambda: bool(broken) or stopping.is_set()).run()
 
 
 class CameraProcess(QObject):
-    """Isolate native camera calls so a stuck driver can be stopped safely."""
+    """Isolate native camera/video calls so a stuck driver can be stopped safely.
+
+    ``source`` is a ``SourceSpec`` or a camera index (int); text such as
+    ``"camera:1"`` or a video path is also accepted (``SourceSpec.parse``).
+    """
 
     frame_ready = Signal(object)
     status = Signal(str)
@@ -134,14 +143,18 @@ class CameraProcess(QObject):
     finished = Signal()
     STOP_GRACE_SECONDS = 1.2
 
-    def __init__(self, model, camera_index, tracking_method, parent=None):
+    def __init__(self, model, source: "SourceSpec | int", tracking_method="landmarks", parent=None):
         super().__init__(parent)
+        if tracking_method not in TRACKING_METHODS:
+            raise ValueError("Unknown tracking method")
+        self.source = as_source(source)
+        self.tracking_method = tracking_method
         context = get_context("spawn")
         self._receive, self._send = context.Pipe(duplex=False)
         self._stopping = context.Event()
         self._deadline = None
         self._process = context.Process(target=_capture_in_process, daemon=True, args=(
-            self._send, self._stopping, model, camera_index, tracking_method))
+            self._send, self._stopping, model, self.source, tracking_method))
         self._poller = QTimer(self)
         self._poller.setInterval(24)
         self._poller.timeout.connect(self._poll)
@@ -162,26 +175,30 @@ class CameraProcess(QObject):
             self._stopping.set()
             self._deadline = time.monotonic() + self.STOP_GRACE_SECONDS
 
-    def _poll(self):
+    def _drain(self, limit=None):
         try:
-            for _ in range(4):
-                if self._receive.closed or not self._receive.poll():
-                    break
+            count = 0
+            while (limit is None or count < limit) and not self._receive.closed and self._receive.poll():
                 kind, value = self._receive.recv()
+                count += 1
                 if not self._stopping.is_set():
                     {"frame": self.frame_ready, "status": self.status, "failed": self.failed}[kind].emit(value)
         except (EOFError, OSError):
             self._receive.close()
 
+    def _poll(self):
+        self._drain(limit=4)
         if self._process.is_alive():
             if self._deadline is not None and time.monotonic() >= self._deadline:
                 self._process.terminate()
             return
         self._poller.stop()
+        self._drain()  # e.g. the last frames of a non-looping video
         self._receive.close()
         self._process.join()
         exit_code = self._process.exitcode
         self._process.close()
         if exit_code and not self._stopping.is_set():
-            self.failed.emit("摄像头进程意外退出，请重新开启守护。")
+            what = "摄像头" if self.source.kind == "camera" else "视频"
+            self.failed.emit(f"{what}进程意外退出，请重新开启守护。")
         self.finished.emit()

@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from sitwell_desktop.posture.engine import Features, PostureEngine, Settings, extract_features
-from sitwell_desktop.vision.observations import extract_observation
+from sitwell_desktop.posture.engine import Features, PostureEngine, Settings
 from sitwell_desktop.vision.demo import demo_points
+from sitwell_desktop.vision.observations import extract_observation
 
 HEAD = Features(face_x=.5, face_y=.22, face_width=.18, face_roll=0, face_pitch=.4, face_yaw=0)
 FULL = replace(HEAD, head_height=.65, head_offset=0, shoulder_tilt=0, shoulder_span=.3)
@@ -129,3 +129,17 @@ def test_head_only_calibration_restarts_after_occlusion():
     engine.update(None, .7)
     feed(engine, HEAD, .8, .6)
     assert engine.baseline is None
+
+
+def test_face_mesh_points_without_per_point_scores_are_measured():
+    """Face Landmarker leaves visibility/presence unset (None) or 0.0 depending on
+    the MediaPipe version; the mesh must be usable either way."""
+    from sitwell_desktop.posture.head import face_head
+    for score in (None, 0.0):
+        landmarks = [SimpleNamespace(x=.5, y=.5, visibility=score, presence=score) for _ in range(478)]
+        landmarks[1].y = .35
+        landmarks[33].x, landmarks[263].x = .44, .56
+        landmarks[33].y = landmarks[263].y = .3
+        assert set(face_head(landmarks, 640, 480)) == {"face_x", "face_y", "face_width", "face_roll", "face_pitch", "face_yaw"}
+    landmarks[1].x = 1.2  # still has to be inside the frame
+    assert face_head(landmarks, 640, 480) == {}

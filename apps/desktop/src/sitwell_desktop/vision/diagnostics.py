@@ -2,11 +2,11 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import platform
 import time
+from pathlib import Path
 
-from sitwell_desktop.paths import data_root, model_path, face_model_path
+from sitwell_desktop.paths import data_root, face_model_path, model_path
 
 
 def verify_model(output: str, fixture: str | None = None, face_fixture: str | None = None) -> int:
@@ -70,21 +70,21 @@ def verify_shoulder_fixture(model, fixture):
     """Specific regression crops of the public MediaPipe pose.jpg fixture."""
     import cv2
     import mediapipe as mp
-    from sitwell_desktop.posture.engine import extract_features, _extract_shoulder_features
+
+    from sitwell_desktop.posture.features import extract_features, extract_shoulder_features
     from sitwell_desktop.vision.observations import extract_observation
-    from sitwell_desktop.vision.upper_shoulders import upper_shoulder_points, overlay_points
+    from sitwell_desktop.vision.upper_shoulders import overlay_points, upper_shoulder_points
     image = cv2.imread(fixture)
     if image is None:
         raise ValueError("Fixture image cannot be read")
-    h, w = image.shape[:2]
-    image = cv2.flip(cv2.resize(image[int(h*.20):int(h*.90), int(w*.24):int(w*.75)], (640, 480)), 1)
+    image = cv2.flip(pose_fixture_frame(image), 1)
     checks = []
     for bottom in (480, 200, 210, 190):
         crop = image[:bottom].copy()
         result = model.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)))
         points = result.pose_landmarks[0] if result.pose_landmarks else []
         mask = result.segmentation_masks[0].numpy_view() if result.segmentation_masks else None
-        joint, _ = _extract_shoulder_features(points, 640, bottom)
+        joint, _ = extract_shoulder_features(points, 640, bottom)
         default_features, _, _ = extract_observation(points, result.pose_world_landmarks[0] if result.pose_world_landmarks else None,
                                                     None, 640, bottom)
         anchors, reason = upper_shoulder_points(points, mask, 640, bottom)
@@ -99,11 +99,18 @@ def verify_shoulder_fixture(model, fixture):
                       and not checks[3]["upper_features_available"]}
 
 
+def pose_fixture_frame(image):
+    """Crop the public MediaPipe pose.jpg to a webcam-like head+shoulders 640x480 frame."""
+    import cv2
+    h, w = image.shape[:2]
+    return cv2.resize(image[int(h*.20):int(h*.90), int(w*.24):int(w*.75)], (640, 480))
+
+
 def head_fixture_image(face_model, fixture):
     """Crop a public face fixture so no shoulder pixels remain; letterbox it."""
     import cv2
-    import numpy as np
     import mediapipe as mp
+    import numpy as np
     image = cv2.imread(fixture)
     if image is None:
         raise ValueError("Face fixture image cannot be read")

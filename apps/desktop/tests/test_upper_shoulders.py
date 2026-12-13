@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from sitwell_desktop.posture.engine import extract_features
-from sitwell_desktop.vision.upper_shoulders import upper_shoulder_points, overlay_points
+from sitwell_desktop.vision.upper_shoulders import overlay_points, upper_shoulder_points
 
 
 def fixture(height=400):

@@ -1,43 +1,23 @@
-"""Pure posture policy. No UI, camera, network, or medical interpretation.
+"""Pure posture policy: calibration, voting, timers. No UI, camera or network.
 
-Features are relative image measurements, NOT physical cervical angles.
-Time is supplied explicitly so observation gaps cannot count as posture time.
+Features are relative image measurements, NOT physical cervical angles (see
+``posture/features.py``). Time is supplied explicitly so observation gaps cannot
+count as posture time. Pipeline overview: docs/desktop/vision.md.
 """
-from dataclasses import dataclass, field, asdict, replace
 import math
 import statistics
-from typing import Optional
+from dataclasses import dataclass, field
+
+from sitwell_desktop.posture.features import (  # noqa: F401  (re-exported for the UI)
+    SHOULDER_FIELDS,
+    Features,
+    extract_features,
+    extract_shoulder_features,
+)
+from sitwell_desktop.posture.head import HEAD_FIELDS
 from sitwell_desktop.posture.personalization import fit_contrast, noise_estimate
-from sitwell_desktop.posture.head import HEAD_FIELDS, pose_head
 
-
-@dataclass(frozen=True)
-class Features:
-    head_height: Optional[float] = None
-    head_offset: Optional[float] = None
-    shoulder_tilt: Optional[float] = None
-    shoulder_span: Optional[float] = None
-    head_depth: Optional[float] = None
-    shoulder_level: Optional[float] = None
-    face_scale: Optional[float] = None
-    head_level: Optional[float] = None
-    face_x: Optional[float] = None
-    face_y: Optional[float] = None
-    face_width: Optional[float] = None
-    face_roll: Optional[float] = None
-    face_pitch: Optional[float] = None
-    face_yaw: Optional[float] = None
-
-    @property
-    def shoulders_visible(self):
-        return all(getattr(self, n) is not None for n in ("head_height", "head_offset", "shoulder_tilt", "shoulder_span")) and self.shoulder_span > .03
-
-    @property
-    def head_visible(self):
-        return all(getattr(self, n) is not None for n in HEAD_FIELDS) and self.face_width >= .03
-
-    def finite(self) -> bool:
-        return all(math.isfinite(v) for v in asdict(self).values() if v is not None) and (self.shoulders_visible or self.head_visible)
+__all__ = ["Decision", "Features", "PostureEngine", "Settings", "extract_features", "extract_shoulder_features"]
 
 
 @dataclass
@@ -56,7 +36,7 @@ class Settings:
     face_growth: float = 0.14
     sensitivity: str = "high"
     tracking_method: str = "landmarks"
-    sensitivity_percent: Optional[int] = None
+    sensitivity_percent: int | None = None
     policy_version: int = 8
 
     def sensitivity_factor(self):
@@ -79,65 +59,6 @@ class Decision:
     metrics: dict[str, float] = field(default_factory=dict)
 
 
-def _extract_shoulder_features(points, width: int, height: int, confidence: float = 0.65, world_points=None) -> tuple[Optional[Features], str]:
-    """Only measure a visible nose and two shoulders; never infer missing data."""
-    if not points or len(points) < 13:
-        return None, "未找到可用的人体关键点"
-    selected = [points[i] for i in (0, 11, 12)]
-    for p in selected:
-        values = (p.x, p.y, getattr(p, "visibility", 1.0), getattr(p, "presence", 1.0))
-        if not all(math.isfinite(v) for v in values):
-            return None, "关键点数据无效"
-        if not (0.01 <= p.x <= 0.99 and 0.01 <= p.y <= 0.99):
-            return None, "请让头部和双肩完整进入画面"
-        if p.visibility < confidence or getattr(p, "presence", 1.0) < confidence:
-            return None, "头部或肩部被遮挡，暂停判断"
-    nose = selected[0]
-    a, b = sorted(selected[1:], key=lambda p: p.x)
-    dx, dy = (b.x - a.x) * width, (b.y - a.y) * height
-    span = math.hypot(dx, dy)
-    if span < width * 0.10 or span > width * 0.85:
-        return None, "请调整距离，让双肩清楚可见"
-    if (a.y + b.y) / 2 <= nose.y:
-        return None, "请调整镜头，让头部位于肩部上方"
-    depth = None
-    if world_points and len(world_points) >= 13:
-        n, l, r = (world_points[i] for i in (0, 11, 12))
-        coords = [getattr(p, axis, math.nan) for p in (n, l, r) for axis in ("x", "y", "z")]
-        if all(math.isfinite(v) for v in coords):
-            world_span = math.sqrt(sum((getattr(l, axis) - getattr(r, axis)) ** 2 for axis in ("x", "y", "z")))
-            if world_span > 0.05:
-                depth = ((l.z + r.z) / 2 - n.z) / world_span
-    face_scale = None
-    if len(points) > 8:
-        ears = [points[i] for i in (7, 8)]
-        if all(getattr(p, "visibility", 0) >= confidence and getattr(p, "presence", 1) >= confidence
-               and math.isfinite(p.x) and math.isfinite(p.y) for p in ears):
-            face_span = math.hypot((ears[0].x - ears[1].x) * width, (ears[0].y - ears[1].y) * height)
-            if face_span > width * 0.02:
-                face_scale = face_span / span
-    features = Features(
-        head_height=((a.y + b.y) / 2 - nose.y) * height / span,
-        head_offset=(nose.x - (a.x + b.x) / 2) * width / span,
-        shoulder_tilt=math.degrees(math.atan2(dy, dx)),
-        shoulder_span=span / width,
-        head_depth=depth,
-        shoulder_level=(a.y + b.y) / 2 * height / width,
-        face_scale=face_scale,
-        head_level=nose.y * height / width,
-    )
-    return (features, "") if features.finite() else (None, "关键点数据无效")
-
-
-def extract_features(points, width, height, confidence=.65, world_points=None):
-    body, reason = _extract_shoulder_features(points, width, height, confidence, world_points)
-    head = pose_head(points, width, height)
-    features = replace(body or Features(), **head)
-    if features.finite():
-        return features, "" if features.shoulders_visible else "肩部不可见，仅检测头部"
-    return None, reason
-
-
 class PostureEngine:
     MIN_DEVIATION_CONDITIONS = 3
     MIN_HEAD_CONDITIONS = 2
@@ -145,12 +66,12 @@ class PostureEngine:
     MIN_CALIBRATION_SAMPLES = 8
     MAX_FRAME_GAP = 0.8
 
-    def __init__(self, settings: Optional[Settings] = None):
+    def __init__(self, settings: Settings | None = None):
         self.settings = settings or Settings()
-        self.baseline: Optional[Features] = None
+        self.baseline: Features | None = None
         self.calibrating = False
         self.samples: list[tuple[float, Features]] = []
-        self.previous_time: Optional[float] = None
+        self.previous_time: float | None = None
         self.previous_valid = False
         self.previous_bad = False
         self.bad_run = 0.0
@@ -161,7 +82,7 @@ class PostureEngine:
         self.valid_seconds = 0.0
         self.deviation_seconds = 0.0
         self.alert_count = 0
-        self._smoothed: Optional[Features] = None
+        self._smoothed: Features | None = None
         self.reference_noise = {}
         self.contrast_template = None
         self.learning_problem = False
@@ -169,35 +90,34 @@ class PostureEngine:
         self.calibration_gate = False
         self.last_coverage = None
 
-    def begin_calibration(self):
-        self.contrast_template = None
-        self.learning_problem = False
-        self.problem_samples.clear()
-        self.reference_noise.clear()
-        self.calibration_gate = False
-        self.baseline = None
-        self.calibrating = True
-        self.samples.clear()
+    # --- Reset helpers -------------------------------------------------------
+    def _restart_observation(self):
+        """Forget continuity (and the current deviation episode); next frame has dt=0."""
         self._break_observation()
         self.previous_time = None
+
+    def _clear_reference(self, calibrating: bool):
+        self.baseline = None
+        self.calibrating = calibrating
+        self.samples.clear()
+        self.reference_noise.clear()
+        self.contrast_template = None
+        self.calibration_gate = False
+        self.learning_problem = False
+        self.problem_samples.clear()
+        self._restart_observation()
+
+    def begin_calibration(self):
+        self._clear_reference(calibrating=True)
 
     def reset_reference(self):
-        self.contrast_template = None
-        self.learning_problem = False
-        self.problem_samples.clear()
-        self.reference_noise.clear()
-        self.calibration_gate = False
-        self.baseline = None
-        self.calibrating = False
-        self.samples.clear()
-        self._break_observation()
-        self.previous_time = None
+        self._clear_reference(calibrating=False)
 
     def reset_continuity(self):
-        self._break_observation()
-        self.previous_time = None
+        self._restart_observation()
 
     def _break_observation(self, reset_episode=True):
+        """Drop smoothing and recovery/validity continuity; optionally the episode too."""
         self.last_coverage = None
         if reset_episode:
             self.bad_run = 0.0
@@ -207,15 +127,11 @@ class PostureEngine:
         self.previous_valid = False
         self._smoothed = None
 
-    def snooze(self, now: float, seconds: float = 300):
-        self.snoozed_until = now + seconds
-
     def pause_for_contrast(self):
         self.calibration_gate = True
         self.learning_problem = False
         self.problem_samples.clear()
-        self._break_observation()
-        self.previous_time = None
+        self._restart_observation()
 
     def begin_problem_capture(self):
         if self.baseline is None:
@@ -228,8 +144,7 @@ class PostureEngine:
         self.calibration_gate = False
         self.learning_problem = False
         self.problem_samples.clear()
-        self._break_observation()
-        self.previous_time = None
+        self._restart_observation()
 
     def classify(self, features: Features) -> tuple[list[str], dict[str, float], float]:
         base = self.baseline
@@ -330,6 +245,69 @@ class PostureEngine:
         labels = ("头部左右位置变化", "头部上下位置变化", "面部投影大小变化", "头部侧倾变化", "面部上下朝向变化（图像）", "面部左右朝向变化（图像）")
         return self._votes(metrics, names, labels, ratios, self.MIN_HEAD_CONDITIONS)
 
+    CALIBRATION_STABILITY = (
+        # (field, max population std-dev over the last 20 samples, relative to mean?)
+        ("head_height", .1, False), ("head_offset", .1, False), ("shoulder_tilt", 4, False),
+        ("shoulder_span", .08, True), ("face_x", .025, False), ("face_y", .025, False),
+        ("face_width", .08, True), ("face_roll", 4, False), ("face_pitch", .10, False), ("face_yaw", .12, False),
+    )
+    CALIBRATION_PRESENCE = 0.75
+    PROBLEM_SECONDS = 1.0
+
+    def _capture_problem(self, features: Features, now: float) -> Decision:
+        self.problem_samples.append((now, features))
+        elapsed = now - self.problem_samples[0][0]
+        progress = min(1.0, elapsed / self.PROBLEM_SECONDS)
+        if elapsed+1e-9 >= self.PROBLEM_SECONDS and len(self.problem_samples) >= self.MIN_CALIBRATION_SAMPLES:
+            model, message = fit_contrast(self.baseline, self.reference_noise, [f for _, f in self.problem_samples])
+            self.contrast_template = model
+            self.learning_problem = False
+            self.problem_samples.clear()
+            self._break_observation()
+            return Decision("contrast_ready" if model else "contrast_rejected",
+                            "个人对照已记录" if model else "当前镜头区分度不足", message,
+                            calibration_progress=1.0)
+        return Decision("learning", "正在学习漏检姿态", "自然保持刚才漏检的姿态约 1 秒；无需刻意夸张", calibration_progress=progress)
+
+    def _capture_reference(self, features: Features, now: float) -> Decision:
+        self.samples.append((now, features))
+        # Calibration must represent one stable, continuously visible pose.
+        tail = [x[1] for x in self.samples[-20:]]
+
+        def moving(name, threshold, relative):
+            values = [getattr(x, name) for x in tail if getattr(x, name) is not None]
+            return len(values) >= 6 and statistics.pstdev(values) > threshold*(statistics.mean(values) if relative else 1)
+
+        if len(tail) >= 6 and any(moving(*rule) for rule in self.CALIBRATION_STABILITY):
+            self.samples = [(now, features)]
+            return Decision("calibrating", "请保持参考姿态", "检测到移动，重新收集稳定的头肩位置")
+        elapsed = now - self.samples[0][0]
+        progress = min(1.0, elapsed / self.CALIBRATION_SECONDS)
+        if elapsed+1e-9 < self.CALIBRATION_SECONDS or len(self.samples) < self.MIN_CALIBRATION_SAMPLES:
+            return Decision("calibrating", "正在记录参考姿态", "保持面部可见，稳定约 1 秒；肩部可见时一并记录", calibration_progress=progress)
+        values = {}
+        for name in Features.__dataclass_fields__:
+            observed = [getattr(f, name) for _, f in self.samples if getattr(f, name) is not None]
+            enough = len(observed) >= len(self.samples) * self.CALIBRATION_PRESENCE
+            values[name] = statistics.median(observed) if enough else None
+        # A group is used only if every required field was present often enough.
+        for group in (SHOULDER_FIELDS, HEAD_FIELDS):
+            if any(values[n] is None for n in group):
+                for n in group:
+                    values[n] = None
+        baseline = Features(**values)
+        if not baseline.finite():
+            # Neither head+shoulders nor the face was continuously visible: there
+            # is no usable reference, so keep collecting instead of "completing".
+            self.samples = [(now, features)]
+            return Decision("calibrating", "请保持参考姿态", "面部或头肩时有时无，重新收集连续可见的参考姿态")
+        self.baseline = baseline
+        self.reference_noise = noise_estimate([f for _, f in self.samples])
+        self.calibrating = False
+        self.samples.clear()
+        self._break_observation()
+        return Decision("ready", "校准完成", "已记录个人参考姿态；现在可以自然学习", calibrated=True, calibration_progress=1.0)
+
     def _smooth(self, features: Features, dt: float) -> Features:
         previous = self._smoothed
         if previous is None or dt <= 0:
@@ -343,7 +321,14 @@ class PostureEngine:
             self._smoothed = Features(**values)
         return self._smoothed
 
-    def update(self, features: Optional[Features], now: float, unavailable: str = "暂未检测到完整头肩", held: bool = False) -> Decision:
+    def update(self, features: Features | None, now: float, unavailable: str = "暂未检测到完整头肩", held: bool = False) -> Decision:
+        """Advance the policy by one observation at monotonic time ``now`` (seconds).
+
+        ``held`` marks features computed from retained (not live) landmarks. Held
+        frames pause timing: they add no valid/deviation/recovery time, never confirm
+        a recovery and keep ``bad_run``; the next live frame only counts the interval
+        since the held frame (the span covering the held frame is not counted).
+        """
         raw_dt = 0.0 if self.previous_time is None else now - self.previous_time
         contiguous = 0 <= raw_dt <= self.MAX_FRAME_GAP
         dt = raw_dt if contiguous else 0.0
@@ -364,52 +349,9 @@ class PostureEngine:
             return Decision("unavailable", "暂无法判断", unavailable, bad_seconds=self.bad_run, calibrated=self.baseline is not None and not self.calibration_gate)
 
         if self.learning_problem:
-            self.problem_samples.append((now, features))
-            elapsed = now - self.problem_samples[0][0]
-            progress = min(1.0, elapsed / 1.0)
-            if elapsed+1e-9 >= 1.0 and len(self.problem_samples) >= 8:
-                model, message = fit_contrast(self.baseline, self.reference_noise, [f for _, f in self.problem_samples])
-                self.contrast_template = model
-                self.learning_problem = False
-                self.problem_samples.clear()
-                self._break_observation()
-                return Decision("contrast_ready" if model else "contrast_rejected",
-                                "个人对照已记录" if model else "当前镜头区分度不足", message,
-                                calibration_progress=1.0)
-            return Decision("learning", "正在学习漏检姿态", "自然保持刚才漏检的姿态约 1 秒；无需刻意夸张", calibration_progress=progress)
-
+            return self._capture_problem(features, now)
         if self.calibrating:
-            self.samples.append((now, features))
-            # Calibration must represent one stable, continuously visible pose.
-            tail = [x[1] for x in self.samples[-20:]]
-            def moving(name, threshold, relative=False):
-                values = [getattr(x, name) for x in tail if getattr(x, name) is not None]
-                return len(values) >= 6 and statistics.pstdev(values) > threshold*(statistics.mean(values) if relative else 1)
-            if len(tail) >= 6 and (moving("head_height", .1) or moving("head_offset", .1)
-                or moving("shoulder_tilt", 4) or moving("shoulder_span", .08, True)
-                or moving("face_x", .025) or moving("face_y", .025)
-                or moving("face_width", .08, True) or moving("face_roll", 4)
-                or moving("face_pitch", .10) or moving("face_yaw", .12)):
-                self.samples = [(now, features)]
-                return Decision("calibrating", "请保持参考姿态", "检测到移动，重新收集稳定的头肩位置")
-            elapsed = now - self.samples[0][0]
-            progress = min(1.0, elapsed / self.CALIBRATION_SECONDS)
-            if elapsed+1e-9 >= self.CALIBRATION_SECONDS and len(self.samples) >= self.MIN_CALIBRATION_SAMPLES:
-                values = {}
-                for name in Features.__dataclass_fields__:
-                    observed = [getattr(f, name) for _, f in self.samples if getattr(f, name) is not None]
-                    values[name] = statistics.median(observed) if len(observed) >= len(self.samples) * 0.75 else None
-                for group in (("head_height", "head_offset", "shoulder_tilt", "shoulder_span"), HEAD_FIELDS):
-                    if any(values[n] is None for n in group):
-                        for n in group:
-                            values[n] = None
-                self.baseline = Features(**values)
-                self.reference_noise = noise_estimate([f for _, f in self.samples])
-                self.calibrating = False
-                self.samples.clear()
-                self._break_observation()
-                return Decision("ready", "校准完成", "已记录个人参考姿态；现在可以自然学习", calibrated=True, calibration_progress=1.0)
-            return Decision("calibrating", "正在记录参考姿态", "保持面部可见，稳定约 1 秒；肩部可见时一并记录", calibration_progress=progress)
+            return self._capture_reference(features, now)
 
         if self.baseline is None:
             self._break_observation()
@@ -424,9 +366,13 @@ class PostureEngine:
             self._break_observation(reset_episode=False)
             return Decision("unavailable", "仅头部：缺少可用参考", "请重新校准并保持面部可见；当前不判断、不计时", bad_seconds=self.bad_run)
         if held:
-            self._break_observation(reset_episode=False)
+            # Pause, do not reset: previous_valid/previous_bad/good_run/bad_run and
+            # smoothing stay as they were; previous_time already moved to ``now``
+            # so the time up to this frame is dropped.
             reasons, metrics, severity = self.classify(features)
             metrics["positions_held"] = 1.
+            metrics["recovery_seconds"] = self.good_run
+            metrics["recovery_required"] = self.settings.recovery_seconds
             title = "仅头部：短暂沿用位置" if coverage == "head" else "短暂沿用上次位置"
             return Decision("holding", title, "橙色为沿用位置（最多 1 秒）；判断计时暂停，偏离时间保留", reasons,
                             severity, self.bad_run, calibrated=True, metrics=metrics)

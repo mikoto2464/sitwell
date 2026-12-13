@@ -1,9 +1,8 @@
+import math
 from dataclasses import replace
 from types import SimpleNamespace
-import math
 
 from sitwell_desktop.posture.engine import Features, PostureEngine, Settings, extract_features
-
 
 REFERENCE = Features(0.65, 0.0, 0.0, 0.30)
 LOWERED = Features(0.25, 0.35, 9.0, 0.30)
@@ -98,7 +97,7 @@ def test_large_frame_gap_is_never_counted_as_observed_time():
 
 def test_snooze_suppresses_alert_but_records_observation():
     engine = prepared()
-    engine.snooze(0, 10)
+    engine.snoozed_until = 10  # The UI pauses reminders by setting this deadline.
     assert feed(engine, LOWERED, 0, 9).state == "snoozed"
     assert engine.alert_count == 0
     assert engine.deviation_seconds > 8
@@ -242,3 +241,28 @@ def test_optional_estimate_requires_enough_calibration_samples():
         engine.update(feature, i * 0.1)
     assert engine.baseline is not None
     assert engine.baseline.head_depth is None
+
+
+def test_calibration_without_a_continuously_visible_group_keeps_collecting():
+    """Regression: shoulders and face each present in <75 % of samples used to
+    'complete' calibration with an empty reference."""
+    head = Features(face_x=.5, face_y=.22, face_width=.18, face_roll=0, face_pitch=.4, face_yaw=0)
+    engine = PostureEngine()
+    engine.begin_calibration()
+    decisions = [engine.update(REFERENCE if i % 2 else head, round(i * .1, 6)) for i in range(40)]
+    assert engine.baseline is None and engine.calibrating
+    assert all(d.state == "calibrating" and not d.calibrated for d in decisions)
+    # Once one group is continuously visible the same session completes.
+    states = [engine.update(REFERENCE, round(i * .1, 6)).state for i in range(40, 60)]
+    assert "ready" in states and engine.baseline == REFERENCE
+
+
+def test_reset_helpers_clear_reference_and_continuity():
+    engine = prepared()
+    feed(engine, LOWERED, 0, 3)
+    engine.reset_continuity()
+    assert engine.bad_run == 0 and engine.previous_time is None and engine.baseline == REFERENCE
+    engine.reset_reference()
+    assert engine.baseline is None and not engine.calibrating
+    engine.begin_calibration()
+    assert engine.calibrating and engine.contrast_template is None and not engine.calibration_gate

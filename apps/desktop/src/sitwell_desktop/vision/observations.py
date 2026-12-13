@@ -1,11 +1,20 @@
 """Keep calibrated measurement bases separate; never auto-switch per frame."""
 from dataclasses import replace
-from sitwell_desktop.posture.engine import extract_features, Features
+
+from sitwell_desktop.posture.features import Features, extract_features
 from sitwell_desktop.posture.head import HEAD_FIELDS, face_head, head_overlay
+from sitwell_desktop.posture.landmarks import POSE_LEFT_SHOULDER, POSE_RIGHT_SHOULDER, landmark_visible
+
+TRACKING_METHODS = ("landmarks", "upper_contour")
 
 
 def extract_observation(points, world, mask, width, height, method="landmarks", face_points=None):
-    features, reason, display = _extract_body(points, world, mask, width, height, method)
+    """Body measurements (``method``) + head measurements -> (features, reason, display points).
+
+    When ``face_points`` is given (always in the camera path) the six head fields
+    come from the Face Landmarker only, even while shoulders are visible.
+    """
+    features, reason, display = extract_body(points, world, mask, width, height, method)
     if face_points is not None:
         # Real camera always uses the same independent face model for its head
         # reference, even while shoulders are visible. Never mix model bases.
@@ -19,7 +28,8 @@ def extract_observation(points, world, mask, width, height, method="landmarks", 
     return features, reason, display
 
 
-def _extract_body(points, world, mask, width, height, method):
+def extract_body(points, world, mask, width, height, method="landmarks"):
+    """Pose-based measurements for one tracking method -> (features, reason, display points)."""
     if method == "landmarks":
         # v0.3 measurement path: no silhouette, face-width search bands or
         # generated shoulder contour points can alter the default observation.
@@ -27,12 +37,12 @@ def _extract_body(points, world, mask, width, height, method):
         return features, reason, points
     if method != "upper_contour":
         raise ValueError("Unknown tracking method")
-    from sitwell_desktop.vision.upper_shoulders import upper_shoulder_points, overlay_points
+    from sitwell_desktop.vision.upper_shoulders import overlay_points, upper_shoulder_points
     anchors, reason = upper_shoulder_points(points, mask, width, height)
     if anchors is None:
         return None, reason, points
-    if not all(getattr(points[i], "visibility", 0) >= .65 and getattr(points[i], "presence", 1) >= .65
-               and .01 <= points[i].x <= .99 and .01 <= points[i].y <= .99 for i in (11, 12)):
+    # World depth is only meaningful when the real shoulder joints are visible.
+    if not all(landmark_visible(points[i]) for i in (POSE_LEFT_SHOULDER, POSE_RIGHT_SHOULDER)):
         world = None
     display_points = overlay_points(points, anchors)
     features, reason = extract_features(display_points, width, height, world_points=world)

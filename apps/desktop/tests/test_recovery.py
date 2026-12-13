@@ -5,7 +5,6 @@ import pytest
 
 from sitwell_desktop.posture.engine import Features, PostureEngine, Settings
 
-
 REF = Features(.65, 0, 0, .30)
 BAD = replace(REF, head_height=.2, head_offset=.4, shoulder_tilt=12)
 

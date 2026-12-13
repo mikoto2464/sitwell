@@ -1,7 +1,7 @@
 """Build verifiable facts and let the local model select a grounded response."""
+import json
 from collections import Counter
 from datetime import datetime
-import json
 
 
 def majority_period(timestamps):

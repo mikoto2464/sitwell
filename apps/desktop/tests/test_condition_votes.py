@@ -4,7 +4,6 @@ import pytest
 
 from sitwell_desktop.posture.engine import Features, PostureEngine, Settings
 
-
 REF = Features(.65, 0, 0, .30, .4, .4, .35, .205)
 
 

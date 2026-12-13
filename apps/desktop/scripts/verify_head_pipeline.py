@@ -1,22 +1,27 @@
-"""Actual dual-model VIDEO worker, public face-only fixture then blank frames."""
+"""Actual dual-model VIDEO capture loop: public face-only fixture then blank frames.
+
+Usage: python scripts/verify_head_pipeline.py tmp/fixtures/portrait.jpg
+(make_test_video.py downloads that public MediaPipe sample on first use.)
+"""
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("MPLCONFIGDIR", str(ROOT / "tmp" / "mpl"))
 os.environ.setdefault("MPLBACKEND", "Agg")
 
 import cv2
 import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
-from PySide6.QtCore import QCoreApplication, QTimer
+
 from sitwell_desktop import __version__
+from sitwell_desktop.paths import face_model_path, model_path
+from sitwell_desktop.vision.camera import CaptureLoop
 from sitwell_desktop.vision.diagnostics import head_fixture_image
-from sitwell_desktop.paths import model_path, face_model_path
-from sitwell_desktop.vision.camera import CameraWorker
+from sitwell_desktop.vision.sources import SourceSpec
 
 
 def main():
@@ -30,17 +35,17 @@ def main():
     for frame in [image]*12 + [np.zeros_like(image)]*36:
         video.write(frame)
     video.release()
-    app = QCoreApplication([])
-    worker = CameraWorker(model_path(), source_file=str(path))
     frames, errors = [], []
-    worker.frame_ready.connect(frames.append)
-    worker.failed.connect(errors.append)
-    worker.finished.connect(app.quit)
-    QTimer.singleShot(30000, lambda: (errors.append("timeout"), worker.requestInterruption(), app.quit()))
-    worker.start()
-    app.exec()
-    worker.requestInterruption()
-    worker.wait(5000)
+
+    def emit(kind, value):
+        if kind == "frame":
+            frames.append(value)
+        elif kind == "failed":
+            errors.append(value)
+
+    # Same loop as the app's capture subprocess, run in-process; the reader
+    # paces the 12 fps file in real time (~4 s).
+    CaptureLoop(model_path(), SourceSpec("video", path=str(path), loop=False), emit=emit).run()
     head = sum(bool(p["features"] and p["features"].head_visible and not p["features"].shoulders_visible) for p in frames[:12])
     blank = sum(p["features"] is None for p in frames[-12:])
     retained = sum(bool(p.get("held")) for p in frames[12:])

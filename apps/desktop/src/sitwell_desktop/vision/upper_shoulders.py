@@ -3,39 +3,52 @@
 These are image silhouette anchors near the neck, not shifted joint estimates.
 No missing or off-image body parts are extrapolated.
 """
-from types import SimpleNamespace
 import math
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 
+from sitwell_desktop.posture.landmarks import (
+    CONTOUR_SEARCH_CONFIDENCE,
+    POSE_HEAD_COUNT,
+    POSE_LEFT_EAR,
+    POSE_LEFT_EYE,
+    POSE_LEFT_SHOULDER,
+    POSE_NOSE,
+    POSE_RIGHT_EAR,
+    POSE_RIGHT_EYE,
+    POSE_RIGHT_SHOULDER,
+    landmark_visible,
+)
+
+MASK_FOREGROUND = .65
+"""Segmentation probability counted as person foreground."""
+
 
 def upper_shoulder_points(points, mask, width, height):
-    if not points or len(points) < 13 or mask is None:
+    if not points or len(points) <= POSE_RIGHT_SHOULDER or mask is None:
         return None, "未获得可用人体轮廓，请让面部和脖子两侧上肩入镜"
-    nose = points[0]
+    nose = points[POSE_NOSE]
 
-    def visible(p, confidence=.55):
-        return all(math.isfinite(getattr(p, k, math.nan)) for k in ("x", "y")) and (
-            .01 <= p.x <= .99 and .01 <= p.y <= .99
-            and getattr(p, "visibility", 0) >= confidence
-            and getattr(p, "presence", 1) >= confidence)
+    def visible(p):
+        return landmark_visible(p, CONTOUR_SEARCH_CONFIDENCE)
 
-    if not visible(nose, .65):
+    if not landmark_visible(nose):
         return None, "面部不可见，暂停上肩检测"
     # Use visible face width only to choose search bands; anchors still come
     # from actual foreground/background transitions in the mask.
-    if all(visible(points[i]) for i in (7, 8)):
-        face_width = math.hypot((points[7].x - points[8].x) * width,
-                                (points[7].y - points[8].y) * height)
-        face_center = (points[7].x + points[8].x) / 2 * width
-    elif all(visible(points[i]) for i in (2, 5)):
-        face_width = math.hypot((points[2].x - points[5].x) * width,
-                                (points[2].y - points[5].y) * height) * 2.5
-        face_center = (points[2].x + points[5].x) / 2 * width
+    ear_a, ear_b = points[POSE_LEFT_EAR], points[POSE_RIGHT_EAR]
+    eye_a, eye_b = points[POSE_LEFT_EYE], points[POSE_RIGHT_EYE]
+    if visible(ear_a) and visible(ear_b):
+        face_width = math.hypot((ear_a.x - ear_b.x) * width, (ear_a.y - ear_b.y) * height)
+        face_center = (ear_a.x + ear_b.x) / 2 * width
+    elif visible(eye_a) and visible(eye_b):
+        face_width = math.hypot((eye_a.x - eye_b.x) * width, (eye_a.y - eye_b.y) * height) * 2.5
+        face_center = (eye_a.x + eye_b.x) / 2 * width
     else:
         return None, "面部定位不完整，请面向镜头"
-    facial_x = [p.x * width for p in points[:11] if visible(p)]
+    facial_x = [p.x * width for p in points[:POSE_HEAD_COUNT] if visible(p)]
     face_width = max(face_width, max(facial_x) - min(facial_x))
     if not width * .035 <= face_width <= width * .38:
         return None, "请调整距离，让面部与上肩清晰可见"
@@ -44,7 +57,7 @@ def upper_shoulder_points(points, mask, width, height):
         return None, "人体轮廓无效，暂停判断"
     if probability.shape != (height, width):
         probability = cv2.resize(probability, (width, height), interpolation=cv2.INTER_LINEAR)
-    foreground = (probability >= .65).astype(np.uint8)
+    foreground = (probability >= MASK_FOREGROUND).astype(np.uint8)
     foreground = cv2.morphologyEx(foreground, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     count, labels = cv2.connectedComponents(foreground, connectivity=8)
     cx, ny = round(nose.x * width), round(nose.y * height)
@@ -93,7 +106,7 @@ def upper_shoulder_points(points, mask, width, height):
 def overlay_points(points, anchors):
     """Draw only the head and observed shoulder contour, not fake arm bones."""
     result = [SimpleNamespace(x=p.x, y=p.y,
-                              visibility=getattr(p, "visibility", 0) if i < 11 else 0,
+                              visibility=getattr(p, "visibility", 0) if i < POSE_HEAD_COUNT else 0,
                               presence=getattr(p, "presence", 1)) for i, p in enumerate(points)]
-    result[11], result[12] = anchors
+    result[POSE_LEFT_SHOULDER], result[POSE_RIGHT_SHOULDER] = anchors
     return result

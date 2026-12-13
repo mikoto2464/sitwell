@@ -3,10 +3,9 @@
 An explicitly captured unwanted pose is compared with the reference using
 noise-normalized feature directions. Indistinguishable samples are rejected.
 """
-from dataclasses import dataclass
 import math
 import statistics
-
+from dataclasses import dataclass
 
 NOISE_FLOORS = {
     "head_height": 0.015, "head_offset": 0.015, "shoulder_tilt": 0.7,
