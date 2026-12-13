@@ -1,0 +1,9 @@
+# 仓库内统一以 LF 存储；Windows 脚本检出时使用 CRLF，避免 cmd 解析中文/换行出错
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.task binary
+*.gguf binary
+*.jar binary
