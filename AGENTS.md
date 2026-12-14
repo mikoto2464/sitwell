@@ -26,7 +26,8 @@ apps/server/                 云服务：src/sitwell_server、alembic、tests、
 apps/mobile/                 Flutter 应用：lib、test、android
 packages/protocol/           sitwell_protocol：API 请求/响应模型，Python 两端共用
 deploy/                      compose.yaml、.env.example、部署说明
-docs/                        api、build、desktop/vision、desktop/sync、user-guide、TESTING、history
+docs/                        api、build、desktop/vision、desktop/sync、user-guide、TESTING、history；
+                             比赛附件模板与北极星-*.docx 材料，report-src/ 为材料生成脚本与图表
 ```
 
 各模块的职责见 `ARCHITECTURE.md`。
@@ -79,7 +80,7 @@ uv run python apps/desktop/scripts/verify_pipeline.py
 | Flutter 构建要求 compileSdk 37 | 这是 `flutter_local_notifications` 23 和 `permission_handler` 14 的要求。执行 `sdkmanager "platforms;android-37.0"` 安装。 |
 | 手机连不上服务端 | 服务端必须监听 `0.0.0.0`；手机上填电脑的局域网 IP；如果用模拟器，地址填 `10.0.2.2`。 |
 | 明文 HTTP | 只在局域网临时部署时使用（`network_security_config.xml` 允许明文）。**部署到公网之前，必须加上 HTTPS 反向代理，并关闭 App 的明文 HTTP**。 |
-| `docs/*.docx` 没有被跟踪 | 这些是比赛材料，由用户决定是否纳入版本库。不要擅自提交或删除。 |
+| 比赛材料 `docs/北极星-*.docx` | 由 `docs/report-src/build_*.py` 从 `report-src/base/` 中的初版生成（保留模板封面/目录/修订历史，重建正文）。**如果有人已在 Word 里手改（例如插入截图），再跑脚本会覆盖这些修改**。图表源码在 `figures.py`，实测数据与参考文献在 `common.py`，脚本用单独的 venv（需要 python-docx、matplotlib）。 |
 
 ## 6. 迁移到新机器的清单
 
