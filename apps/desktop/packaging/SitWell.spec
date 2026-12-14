@@ -45,10 +45,12 @@ app_data.append((str(help_file), '.'))
 
 if options.include_qwen:
     # paths.review_model_root() -> <_MEIPASS>/assets/review-model
-    if not (review_model / 'qwen3-0.6b-q4.gguf').is_file() or not (review_model / 'llama-completion.exe').is_file():
-        raise SystemExit('--include-qwen requires %s with qwen3-0.6b-q4.gguf and llama-completion.exe.' % review_model)
+    has_model = any((review_model / name).is_file() for name in ('qwen3-0.6b-q4.gguf', 'Qwen3-0.6B-Q8_0.gguf'))
+    if not has_model or not (review_model / 'llama-completion.exe').is_file():
+        raise SystemExit('--include-qwen requires %s with a Qwen3 GGUF and llama-completion.exe '
+                         '(run scripts/download_review_model.py first).' % review_model)
     app_data += [(str(item), 'assets/review-model') for item in sorted(review_model.iterdir())
-                 if item.is_file() and item.name != 'llama.exe']
+                 if item.is_file() and item.name != 'llama.exe' and not item.name.endswith('.part')]
 
 if options.standalone_name:
     notices = repo_root / 'THIRD_PARTY_NOTICES.md'

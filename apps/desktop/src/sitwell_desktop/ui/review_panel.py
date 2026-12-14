@@ -22,7 +22,6 @@ class ReviewPanel(QWidget):
         self.button = QPushButton("生成今日回顾")
         self.button.setObjectName("primary")
         self.button.clicked.connect(self.generate_requested.emit)
-        self.button.setVisible(review.available)
         content.addWidget(self.button, alignment=Qt.AlignLeft)
         outer.addWidget(box)
         outer.addStretch(1)
@@ -33,4 +32,9 @@ class ReviewPanel(QWidget):
         review = self.review
         self.text.setText(review.text())
         self.button.setEnabled(not review.busy)
-        self.button.setText("重新生成" if review.snapshot() else "生成今日回顾")
+        if review.downloading:
+            self.button.setText("正在下载…")
+        elif not review.available:
+            self.button.setText("下载回顾模型并生成")
+        else:
+            self.button.setText("重新生成" if review.snapshot() else "生成今日回顾")

@@ -23,16 +23,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/rebuild
 - Windows 上锁定 `mediapipe==1.2.2`（已验证），Linux 上使用 0.10.35，原因见 `AGENTS.md`。
 - 目前打包脚本只在 Linux 上做过 spec 分析，**还没有在 Windows 上实际重新打包验证**。
 
-### 不在 git 中的 Qwen 资源
+### AI 今日回顾的模型与运行器（自动下载）
 
-`apps/desktop/assets/review-model/` 体积约 535 MB，已加入 `.gitignore`，需要从原始源码包或下列官方来源放回该目录：
+`apps/desktop/assets/review-model/` 不在 git 中。缺失时有两种获取方式：
 
-| 文件 | 内容 | 校验 |
+- **自动**：在“AI 今日回顾”页点“下载回顾模型并生成”，程序在后台下载后自动生成。源码运行时下载到 `apps/desktop/assets/review-model/`，打包版下载到 EXE 同级的 `data/review-model/`（打包目录只读）。
+- **手动预取**：`uv run python apps/desktop/scripts/download_review_model.py [--target DIR]`，中断后再次运行会断点续传。
+
+| 组件 | 来源（固定版本） | 校验 |
 |---|---|---|
-| `qwen3-0.6b-q4.gguf` | Qwen3-0.6B Q4 量化模型 | SHA-256 `7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa` |
-| `llama-completion.exe`、`*.dll`、`LICENSE-*` | llama.cpp Windows x64 CPU 版运行器及许可文件 | 必须包含 `llama-completion.exe` |
+| `Qwen3-0.6B-Q8_0.gguf`（约 610 MB） | Hugging Face 官方仓库 `Qwen/Qwen3-0.6B-GGUF`，revision `23749fef…`，Apache-2.0 | SHA-256 `9465e63a…3bb031` |
+| `llama-completion` 及动态库 | GitHub `ggml-org/llama.cpp` release `b13263` 的 CPU 包（Linux `ubuntu-x64.tar.gz` / Windows `win-cpu-x64.zip`），MIT | 压缩包 SHA-256 固定在 `review/download.py` |
 
-在 Linux 上开发时，把 llama.cpp 的 `llama-completion` 可执行文件放进同一目录即可（运行器会按平台查找）。缺少这个目录时，AI 今日回顾不可用，其余功能正常；构建时不要加 `-IncludeQwen`。
+网络受限时，设置 `HF_ENDPOINT=https://hf-mirror.com` 使用 Hugging Face 镜像，或设置 `https_proxy=http://127.0.0.1:<端口>` 走代理。旧版随包的 `qwen3-0.6b-q4.gguf`（SHA-256 `7f403014…e1fa`，自行量化，Hugging Face 上没有同一文件）如果存在，程序会优先使用它。要更换模型或运行器版本，请同时修改 `review/download.py` 中的 URL 与 SHA-256。
+
+构建带 Qwen 的 Windows 包（`-IncludeQwen`）之前，先运行上面的下载脚本，让 `assets/review-model/` 中有 GGUF 和 `llama-completion.exe`。
 
 MediaPipe 模型（`apps/desktop/assets/models/*.task`，约 9 MB）已纳入 git，也可以用 `apps/desktop/scripts/download_model.py` 按 `*.json` 中记录的地址和 SHA-256 重新下载。
 

@@ -20,7 +20,7 @@
 pyproject.toml / uv.lock     uv workspace 根（虚拟根，不是一个包）；放 ruff 配置
 apps/desktop/                桌面端：src/sitwell_desktop、tests、scripts、packaging、assets
   assets/models/             MediaPipe .task 模型（在 git 中）
-  assets/review-model/       Qwen + llama.cpp（约 535 MB，不在 git 中，见 docs/build.md）
+  assets/review-model/       Qwen + llama.cpp（不在 git 中，缺失时自动从 HF / GitHub 下载，见 docs/build.md）
   data/                      源码运行时的用户数据（不在 git 中）
 apps/server/                 云服务：src/sitwell_server、alembic、tests、Dockerfile
 apps/mobile/                 Flutter 应用：lib、test、android
@@ -85,7 +85,7 @@ uv run python apps/desktop/scripts/verify_pipeline.py
 ## 6. 迁移到新机器的清单
 
 1. `git clone` 后执行 `uv sync`。
-2. 把 `apps/desktop/assets/review-model/` 拷贝过去（不在 git 中，来源和 SHA-256 见 `docs/build.md`）。只有需要 AI 今日回顾时才必须。
+2. AI 今日回顾的模型不在 git 中：首次点“生成今日回顾”会自动从 Hugging Face 下载（约 610 MB），也可以提前运行 `uv run python apps/desktop/scripts/download_review_model.py`；网络受限时设置 `https_proxy` 或 `HF_ENDPOINT=https://hf-mirror.com`。详见 `docs/build.md`。
 3. 如果需要保留历史数据，拷贝 `apps/desktop/data/`（桌面端本地库），以及服务端数据库（`pg_dump`，见 `deploy/README.md`）。
 4. 服务端：`cp deploy/.env.example deploy/.env`，生成新的 `SITWELL_JWT_SECRET`（`openssl rand -hex 32`）；如果要保持现有登录不失效，就沿用旧的密钥。把 `PUBLIC_BASE_URL` 改成新机器的地址，然后执行 `docker compose -f deploy/compose.yaml up -d --build`。
 5. 手机端：安装 Flutter 和 Android SDK 37；发布用的 keystore 和 `key.properties` 要单独安全地迁移（不在 git 中）。
