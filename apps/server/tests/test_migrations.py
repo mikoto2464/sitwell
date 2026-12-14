@@ -22,3 +22,12 @@ def test_alembic_upgrade_matches_models(tmp_path: Path) -> None:
             assert diff == []
     finally:
         engine.dispose()
+
+
+def test_sqlite_parent_directory_is_created(tmp_path):
+    """A fresh clone has no ./data/; migrate must not fail with 'unable to open database file'."""
+    from sitwell_server.migrations import upgrade
+
+    db = tmp_path / "missing" / "nested" / "server.db"
+    upgrade(f"sqlite:///{db}")
+    assert db.is_file()
