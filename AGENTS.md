@@ -95,7 +95,7 @@ uv run python apps/desktop/scripts/verify_pipeline.py
 
 **验证现状（2026-12-15）**：
 - 真实摄像头：已在 Arch 笔记本内置摄像头上实拍，低头、侧倾都会触发提醒，坐正时 0/8 项超阈值，每帧 20–25 ms；还没有多人试用和人工标注，给不出误报率。截图在 `docs/screenshots/`（已打码）。
-- 手机端：在 Android 模拟器（API 30）上和桌面端同时登录，跑通了登录、倒计时同步、确认与冷却、学习间歇；定时通知按时弹出，在通知里点“我喝过了”后约 14 秒桌面倒计时重置。**还没上真机**：计步、扫码、Android 13+ 通知权限、国产 ROM 后台限制都没测。截图脚本见 `docs/screenshots/`（`capture_app.py`、`desktop_live.py`）。
+- 手机端：真机（OnePlus PKG110）已验证登录、倒计时同步、确认与 5 分钟冷却、电脑在线状态；Android 模拟器（API 30）上跑通了学习间歇，以及定时通知按时弹出、在通知里点“我喝过了”后约 14 秒桌面倒计时重置。**真机上还没测**：通知内确认、计步、国产 ROM 后台限制。截图脚本见 `docs/screenshots/`（`capture_app.py`、`desktop_live.py`）。
 - 还没验证：Windows 上的 PyInstaller 打包（单文件版和带 Qwen 的版本）；docker compose + PostgreSQL 的实际运行（测试只用过 SQLite）。
 
 **功能缺口**：

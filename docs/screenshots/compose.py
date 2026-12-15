@@ -74,13 +74,18 @@ stack([("(a) 手机：提醒到点，在通知中点「我喝过了」", phone.r
       "图-跨端确认联调.png")
 # 计划 图1-1: desktop home + phone home
 side_by_side([("(a) 桌面端健康概览", load("S1-首页.png", (0, 0, 2877, 860))),
-              ("(b) 手机端首页", Image.open(HERE / "S6a-手机首页.png").convert("RGB").crop((0, 0, 1080, 1700)))],
+              ("(b) 手机端首页（真机）", Image.open(HERE / "S6r-手机首页-真机.png").convert("RGB").crop((0, 0, 1264, 2250)))],
              "图-桌面端与手机端首页.png", height=1100)
 # 开发 图5-9 / 创新 图2-2: calibration step 1 and step 2
-side_by_side([("(a) 第一步：采集坐直参考", Image.open(HERE / "S2a-校准第一步.png").convert("RGB")),
+REAL_DIALOG = (1012, 522, 1868, 1224)  # calibration dialog inside the real-camera screenshot
+side_by_side([("(a) 第一步：采集坐直参考（实拍）", load("S2r-校准-实拍.png", REAL_DIALOG)),
               ("(b) 第二步：采集漏检姿态（可跳过）", Image.open(HERE / "S2b-校准第二步.png").convert("RGB"))],
              "图-两步校准.png", height=1050)
 # 测试 图3-1: calibration + live detection (real camera, redacted)
-stack([("(a) 两步校准框（演示数据）", Image.open(HERE / "S2a-校准第一步.png").convert("RGB")),
+stack([("(a) 校准框（实拍，已打码）", load("S2r-校准-实拍.png", REAL_DIALOG).resize((1280, round(702 * 1280 / 856)))),
        ("(b) 真实摄像头检测中：超阈值 3 / 8 项", load("S3a-偏离中.png", (40, 560, 2840, 1650)).resize((1280, round(1090 * 1280 / 2800))))],
       "图-校准与检测.png")
+
+# 测试 图3-3: real account page (laptop + OnePlus phone), e-mail redacted
+Image.open(HERE / "S5r-账号与同步-真机.png").convert("RGB").crop((0, 0, 2877, 850)).save(HERE / "图-账号与同步-真机.png", optimize=True)
+print("composed 图-账号与同步-真机.png")
