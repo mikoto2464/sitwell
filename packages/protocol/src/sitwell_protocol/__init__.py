@@ -107,7 +107,7 @@ class ErrorOut(Model):
 
 
 class DeviceInfo(Model):
-    name: str = Field(min_length=1, max_length=80, description="Human readable, e.g. 'Mikoto-PC'.")
+    name: str = Field(min_length=1, max_length=80, description="Human readable, e.g. 'Study-PC'.")
     kind: DeviceKind
     platform: str = Field(default="", max_length=40, description="e.g. 'windows', 'linux', 'android'.")
 

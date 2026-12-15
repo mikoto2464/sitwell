@@ -58,7 +58,7 @@ Json desktopJson() => {
       'active_session_id': '6f1c2d4e-0000-4000-8000-0000000000a1',
       'quiet_until': '2026-12-13T09:00:00Z',
       'device_id': '6f1c2d4e-0000-4000-8000-0000000000d2',
-      'device_name': 'Mikoto-PC',
+      'device_name': 'Study-PC',
       'online': true,
       'reported_at': '2026-12-13T08:09:55Z',
     };

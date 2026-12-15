@@ -46,7 +46,7 @@ jobs:
           "run=$($run.ToString().ToLower())" >> $env:GITHUB_OUTPUT
       - uses: actions/checkout@v7
         if: steps.gate.outputs.run == 'true'
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         if: steps.gate.outputs.run == 'true'
         with:
           enable-cache: true
