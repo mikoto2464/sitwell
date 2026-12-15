@@ -97,6 +97,7 @@ r.table("关键问题与应对策略", ["关键问题", "表现", "应对策略"
 r.h2("进度安排")
 r.p("项目开发历程与后续安排如图 2-1 所示。v0.2 至 v0.20 期间以用户实测反馈驱动迭代，逐步形成多项投票、仅头部降级、页内提醒、双端提醒与本地回顾等能力；v0.21 完成工程化重构与云同步；初审提交后安排真机与 Windows 打包复测。")
 r.figure(FIGS["dev_timeline"], "开发进度甘特图", 15.0)
+r.p("后续进度安排见表 2-5。")
 r.table("后续进度安排", ["时间", "任务", "产出"], [
     ("2026-12-15", "冻结提交版本，按通知 23 时前提交初审材料", "源码、程序包与六份评审文档"),
     ("2026-12-15—12-17", "Windows 实机重新打包，真实摄像头与 Android 真机复测", "复测记录，必要的缺陷修复"),
@@ -137,7 +138,7 @@ r.p("静态数据随程序发布，运行期间只读，如表 4-1 所示。")
 r.table("静态数据", ["数据", "位置", "说明"], [
     ("姿态模型", "assets/models/pose_landmarker_lite.task", "MediaPipe Pose Landmarker Lite（float16），SHA-256 记录于同名 .json"),
     ("人脸模型", "assets/models/face_landmarker.task", "MediaPipe Face Landmarker（float16）"),
-    ("语言模型", "assets/review-model/qwen3-0.6b-q4.gguf", "Qwen3-0.6B Q4 量化权重，可选，约 499 MB"),
+    ("语言模型", "assets/review-model/Qwen3-0.6B-Q8_0.gguf", "Qwen3-0.6B Q8_0 量化权重，可选，约 610 MB，缺失时自动从 Hugging Face 下载"),
     ("判定参数", "posture/engine.py · Settings", "基础阈值、灵敏度档位、提醒时长 5 s、冷却 60 s、恢复 1 s"),
     ("建议文案与活动库", "wellbeing.py；mobile features/breaks", "坐姿调整建议、学习间歇活动及其适用感受与时长"),
 ], widths=[1.4, 3.0, 3.6], align=["center", "left", "left"])
@@ -183,7 +184,7 @@ def usecase(title, rows):
     r.kv_table(title, rows, widths=(1.2, 4.6))
 
 r.h3("坐姿守护用例")
-r.p("坐姿守护是桌面端的核心用例，其规约如表 4-4 所示。")
+r.p("坐姿守护是桌面端的核心用例，其规约如表 4-4 所示；喝水与起身提醒、账号登录与扫码授权、学习间歇三个用例的规约分别见表 4-5、表 4-6 和表 4-7。")
 usecase("UC01 坐姿守护用例规约", [
     ("用例名称", "坐姿守护"), ("功能简述", "用户主动开启后，建立个人参考并持续观察头肩相对变化，持续偏离时提醒"),
     ("用例编号", "UC01"), ("执行者", "使用本机的学习者"),

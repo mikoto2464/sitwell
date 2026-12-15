@@ -170,7 +170,7 @@ def build():
     r.placeholder("重构决策：四个选择题与用户的选择", "Claude Code 会话中的选择题界面（云端架构 / 服务端技术栈 / PC 平台 / Flutter 平台）", height_cm=5.5)
     r.placeholder("环境故障排查：gdb 捕获与版本二分", "Claude Code 会话：mediapipe 各版本 exit=137 与 0.10.35 exit=0 的对照输出", height_cm=5)
     r.placeholder("全部测试通过与端到端视频验证输出", "终端输出：桌面 241 passed / 服务端 33 passed / flutter 34 passed，以及 verify_pipeline 的分段报告", height_cm=5)
-    r.p("表 4-1 列出第二阶段在版本库中的提交，每个提交对应一类可独立回溯的改动。")
+    r.p(f"表 4-1 列出第二阶段在版本库中的提交{c('sitwell_src')}，每个提交对应一类可独立回溯的改动。")
     commits = [
         ("59bb75a", "chore", "导入接手时的 v0.20.2 源码基线"),
         ("9bd10eb", "chore", ".gitattributes 与未纳入 git 的二进制依赖说明"),
@@ -216,7 +216,7 @@ def build():
         ("个人收获", "理解了“观测范围—判定—计时—提示”分层的必要性；掌握了以契约（共享 pydantic 模型 + 文档）驱动多端并行开发、以客户端 UUID 实现离线幂等、用平台标记处理依赖差异的方法。独立复现能力待答辩核验。"),
         ("下次改进方式", "从第一天起保留原始轨迹并逐条关联提交；把真实摄像头录像与人工标注纳入测试集；在 AI 生成契约后先做一次人工评审再并行实施，减少事后修正。"),
     ], widths=[1.3, 5])
-    r.references(c.list() or ["北极星. 坐伴 SitWell 源码仓库及提交历史[CP/OL]. (2026-12-13)[2026-12-14]. 团队私有 GitHub 仓库."])
+    r.references(c.list())
     r.save(OUT)
     print("saved", OUT)
 

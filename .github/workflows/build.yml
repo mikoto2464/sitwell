@@ -60,8 +60,9 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         shell: pwsh
         run: |
-          $buildArgs = @('-Standalone', '-DistPath', 'output')
-          if ('${{ matrix.variant }}' -eq 'WithQwen') { $buildArgs += '-IncludeQwen' }
+          # Hashtable splatting: an array of '-Switch' strings would bind positionally.
+          $buildArgs = @{ Standalone = $true; DistPath = 'output' }
+          if ('${{ matrix.variant }}' -eq 'WithQwen') { $buildArgs.IncludeQwen = $true }
           & apps/desktop/scripts/build.ps1 @buildArgs
           if ($LASTEXITCODE -ne 0) { throw 'build.ps1 failed' }
       - name: Smoke test (offline model self-check, no camera)
