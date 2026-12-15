@@ -28,3 +28,6 @@ tools/android-build-kit/
 apps/server/*.db
 
 # Flutter (apps/mobile 有自己的 .gitignore)
+
+# 未打码的原始截图（含人脸/邮箱），不入库
+docs/screenshots/raw/
