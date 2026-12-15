@@ -1,0 +1,178 @@
+# Build all deliverables: Windows EXE, Android APK, server Docker image.
+#
+#   * Manual run (Actions → Build → Run workflow): artifacts kept for 14 days.
+#     "include_qwen" also builds the ~0.8 GB single-file EXE with the AI-review model.
+#     (Without it the app downloads the model from Hugging Face on first use.)
+#   * Push a tag like v0.21.0: everything is built (with Qwen) and attached to a GitHub Release;
+#     the server image is pushed to ghcr.io/<owner>/sitwell-server.
+#
+# Optional repository secrets for a properly signed APK (otherwise the debug key is used):
+#   ANDROID_KEYSTORE_BASE64  base64 of the .jks file
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      include_qwen:
+        description: "Also build the single-file EXE with the bundled Qwen review model (~0.8 GB)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [NoQwen, WithQwen]
+    steps:
+      - name: Skip WithQwen unless requested
+        id: gate
+        shell: pwsh
+        run: |
+          $run = '${{ matrix.variant }}' -eq 'NoQwen' -or '${{ github.ref_type }}' -eq 'tag' -or '${{ inputs.include_qwen }}' -eq 'true'
+          "run=$($run.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@v7
+        if: steps.gate.outputs.run == 'true'
+      - uses: astral-sh/setup-uv@v10
+        if: steps.gate.outputs.run == 'true'
+        with:
+          enable-cache: true
+      - name: Download Qwen model + llama.cpp runner
+        if: steps.gate.outputs.run == 'true' && matrix.variant == 'WithQwen'
+        shell: pwsh
+        run: |
+          uv sync --all-packages --extra build
+          uv run --no-sync python apps/desktop/scripts/download_review_model.py
+      - name: Build single-file EXE
+        if: steps.gate.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $buildArgs = @('-Standalone', '-DistPath', 'output')
+          if ('${{ matrix.variant }}' -eq 'WithQwen') { $buildArgs += '-IncludeQwen' }
+          & apps/desktop/scripts/build.ps1 @buildArgs
+          if ($LASTEXITCODE -ne 0) { throw 'build.ps1 failed' }
+      - name: Smoke test (offline model self-check, no camera)
+        if: steps.gate.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/desktop/output -Filter 'SitWell-*.exe' | Select-Object -First 1
+          $report = Join-Path $env:RUNNER_TEMP 'model-check.json'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:SITWELL_DATA_DIR = Join-Path $env:RUNNER_TEMP 'sitwell-data'
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList @('--verify-model', $report) -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "self-check exited with $($p.ExitCode)" }
+          if (-not (Get-Content $report -Raw | ConvertFrom-Json).passed) { throw 'model self-check failed' }
+      - uses: actions/upload-artifact@v7
+        if: steps.gate.outputs.run == 'true'
+        with:
+          name: windows-${{ matrix.variant }}
+          path: apps/desktop/output/SitWell-*.exe
+          retention-days: 14
+          compression-level: 0
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+      - name: Android platform 37 (required by the notification/permission plugins)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      - name: Release signing (only if secrets are configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing secrets; the release APK falls back to the debug key (fine for testing, not for distribution)."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Name the APK
+        run: |
+          version=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          mkdir -p ../../dist-apk
+          cp build/app/outputs/flutter-apk/app-release.apk "../../dist-apk/SitWell-${version}-Android.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: dist-apk/*.apk
+          retention-days: 14
+
+  server:
+    name: Server Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: github.ref_type == 'tag'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/server/Dockerfile
+          push: ${{ github.ref_type == 'tag' }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/sitwell-server:${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+            ghcr.io/${{ github.repository_owner }}/sitwell-server:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    name: GitHub Release
+    if: github.ref_type == 'tag'
+    needs: [windows, android, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - run: ls -la release
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: release/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

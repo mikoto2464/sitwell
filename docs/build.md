@@ -66,3 +66,13 @@ docker compose -f deploy/compose.yaml up -d --build
 ```
 
 镜像由 `apps/server/Dockerfile` 构建，构建上下文是仓库根目录，因为需要用到 `packages/protocol`。容器启动时会先执行数据库迁移。
+
+## 4. GitHub Actions 自动打包
+
+- **CI**（`.github/workflows/ci.yml`）：每次推送到 main 或提 PR 时运行 ruff、桌面端测试、服务端测试、`flutter analyze` 和 `flutter test`。只改了文档的推送会跳过。
+- **Build**（`.github/workflows/build.yml`）：
+  - **手动运行**：在 Actions 页面打开 Build，点 Run workflow。会构建 Windows 单文件 EXE（不含 Qwen，首次使用 AI 回顾时自动下载模型）、Android APK 和服务端镜像（只构建不推送），产物在本次运行的 Artifacts 里保留 14 天。勾选 `include_qwen` 时，会额外构建内置 Qwen 的 EXE（约 0.8 GB）。
+  - **推送版本标签**（`git tag v0.21.0 && git push origin v0.21.0`）：构建全部产物（含 Qwen 版），自动创建 GitHub Release 并附上 EXE 和 APK，服务端镜像推送到 `ghcr.io/<owner>/sitwell-server`。
+  - Windows EXE 构建完成后会以离屏方式运行一次 `--verify-model` 自检，自检失败则本次构建失败。
+- **APK 签名**：在仓库 Settings → Secrets 中配置 `ANDROID_KEYSTORE_BASE64`（`base64 -w0 release.jks`）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后，release APK 会用正式密钥签名；没有配置时退回 debug 签名，只适合测试。
+- 私有仓库的 Actions 有免费分钟数和存储额度限制：Windows 运行器按 2 倍计时；Artifacts 占用存储额度，Release 附件不占。

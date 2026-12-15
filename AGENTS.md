@@ -123,7 +123,7 @@ uv run python apps/desktop/scripts/verify_pipeline.py
 | 改同步、离线和冲突处理 | `docs/desktop/sync.md`、`docs/api.md` |
 | 改服务端接口 | `docs/api.md`、`packages/protocol` |
 | 部署 | `deploy/README.md` |
-| 打包发布 | `docs/build.md` |
+| 打包发布、GitHub Actions | `docs/build.md`、`.github/workflows/` |
 | 手机端 | `apps/mobile/README.md` |
 | 产品行为（功能对用户怎么表现） | `docs/user-guide.md` |
 | 实机复测 | `docs/TESTING.md` |
