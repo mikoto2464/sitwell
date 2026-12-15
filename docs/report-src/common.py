@@ -19,15 +19,21 @@ REV_REASON = "按 v0.21 重写正文并补充图表"
 
 # ---------------------------------------------------------------- measured facts
 FACTS = dict(
-    tests_desktop=241, tests_server=33, tests_mobile=34, tests_mobile_live=1,
-    tests_total=241 + 33 + 34,
-    desktop_test_seconds=16.5, server_test_seconds=3.8,
+    # 2026-12-15 re-run (after the review-model downloader and SQLite-dir fix added tests)
+    tests_desktop=249, tests_server=34, tests_mobile=34, tests_mobile_live=1,
+    tests_total=249 + 34 + 34,
+    desktop_test_seconds=20.5, server_test_seconds=4.5,
+    # Real camera (laptop, 2026-12-14): alerts fire on lowering/leaning, 0/8 over threshold when upright,
+    # 20-25 ms per frame shown by the app. Emulator (API 30) cross-device run (2026-12-15): notification
+    # fired on time, the in-notification confirm (background isolate) reached the server, desktop reset ~14 s later.
+    real_cam_latency="20–25 ms", emu_sync_seconds=14,
     # Synthetic posture video (make_test_video.py: MediaPipe public portrait.jpg, 49 s, 15 fps)
     video_seconds=49, video_fps=15,
     # run A (scripts/verify_pipeline.py report)
     runA_frames=586, runA_fps=11.98, runA_latency_median=20.8, runA_latency_p95=22.6,
     runA_detected=0.959, runA_valid_s=44.65, runA_deviation_s=21.57, runA_alerts=1, runA_calibrated_s=1.07,
-    runA_checks_passed=5, runA_checks_total=6,  # boundary frame in the occlusion segment judged 'tracking'
+    runA_checks_passed=5, runA_checks_total=6,
+    runD_checks_passed=6,  # 2026-12-15 re-run for the terminal figure: 6/6  # boundary frame in the occlusion segment judged 'tracking'
     # run B (per-frame export used for figures)
     runB_frames=586, runB_latency_median=21.2, runB_latency_p95=24.2, runB_calibrated_s=1.08,
     runB_alert_time_s=14.46, runB_alert_bad_s=5.02,

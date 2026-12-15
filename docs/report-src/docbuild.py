@@ -267,7 +267,14 @@ class Report:
         return label
 
     def placeholder(self, caption, description, height_cm=6.0, width_cm=14.0):
-        """Dashed box reserved for a screenshot the team will paste later."""
+        """Dashed box reserved for a screenshot -- or the real image when shots.SHOTS maps this caption."""
+        try:
+            from shots import SHOTS
+        except ImportError:
+            SHOTS = {}
+        if caption in SHOTS and Path(SHOTS[caption][0]).is_file():
+            path, width, override, note = SHOTS[caption]
+            return self.figure(path, override or caption, width_cm=width, note=note)
         label = self._next_fig()
         t = self.doc.add_table(rows=1, cols=1)
         t.alignment = WD_TABLE_ALIGNMENT.CENTER

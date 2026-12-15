@@ -54,7 +54,7 @@ uv run python apps/desktop/scripts/make_test_video.py
 uv run python apps/desktop/scripts/verify_pipeline.py
 ```
 
-交接时的基线（2026-12）：桌面端测试 213+ 项、服务端 33+ 项、手机端 34 项（另有 1 项端到端测试），ruff 和 `flutter analyze` 都没有问题。改动之后这些都必须保持全部通过。
+当前基线（2026-12-15）：桌面端测试 249 项、服务端 34 项、手机端 34 项（另有 1 项端到端测试），ruff 和 `flutter analyze` 都没有问题。改动之后这些都必须保持全部通过。
 
 ## 4. 约定
 
@@ -93,11 +93,10 @@ uv run python apps/desktop/scripts/verify_pipeline.py
 
 ## 7. 现状与待办（按优先级）
 
-**还没在真实环境中验证**：
-- 真实摄像头下的检测效果。开发机没有摄像头，目前只验证过合成视频的整条链路。
-- Windows 上的 PyInstaller 打包，包括单文件版和带 Qwen 的版本。
-- docker compose 和 PostgreSQL 下的实际运行。测试只用过 SQLite。
-- 手机真机：定时通知、通知里的操作按钮、计步、扫码、国产 ROM 的后台限制。
+**验证现状（2026-12-15）**：
+- 真实摄像头：已在 Arch 笔记本内置摄像头上实拍，低头、侧倾都会触发提醒，坐正时 0/8 项超阈值，每帧 20–25 ms；还没有多人试用和人工标注，给不出误报率。截图在 `docs/screenshots/`（已打码）。
+- 手机端：在 Android 模拟器（API 30）上和桌面端同时登录，跑通了登录、倒计时同步、确认与冷却、学习间歇；定时通知按时弹出，在通知里点“我喝过了”后约 14 秒桌面倒计时重置。**还没上真机**：计步、扫码、Android 13+ 通知权限、国产 ROM 后台限制都没测。截图脚本见 `docs/screenshots/`（`capture_app.py`、`desktop_live.py`）。
+- 还没验证：Windows 上的 PyInstaller 打包（单文件版和带 Qwen 的版本）；docker compose + PostgreSQL 的实际运行（测试只用过 SQLite）。
 
 **功能缺口**：
 1. 手机没有后台推送（没有接 FCM 或其他推送服务）：App 在后台时收不到测试通知，也无法得知“提醒已在电脑上确认”，所以已经排好的本地通知还是会弹出来。

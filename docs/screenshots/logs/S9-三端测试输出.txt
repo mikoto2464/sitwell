@@ -1,0 +1,10 @@
+$ (cd apps/desktop && QT_QPA_PLATFORM=offscreen ../../.venv/bin/python -m pytest -q)
+.................................                                        [100%]
+249 passed in 20.54s
+$ (cd apps/server && ../../.venv/bin/python -m pytest -q)
+..................................                                       [100%]
+34 passed in 4.49s
+$ (cd apps/mobile && flutter test)
+00:00 +34 ~1: All tests passed!
+$ uv run ruff check apps packages
+All checks passed!

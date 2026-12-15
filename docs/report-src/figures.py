@@ -515,6 +515,7 @@ DESKTOP_GROUPS = OrderedDict([
     ("界面流程与回归", ("test_ui_workflow", "test_main_window_regressions", "test_dashboard", "test_companion", "test_feedback_policy",
                     "test_pause_and_indicator", "test_layout_stability", "test_shutdown_and_instance")),
     ("存储与设置", ("test_storage", "test_settings_and_schema")),
+    ("AI 回顾与模型下载", ("test_review_download",)),
 ])
 
 

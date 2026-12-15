@@ -1,0 +1,29 @@
+$ uv run python apps/desktop/scripts/verify_pipeline.py
+Running 视频 test-posture.mp4 via CameraProcess …
+视频 test-posture.mp4: 586 frames in 55.41 s (11.98 fps processed, latency median 21.4 ms, p95 23.5 ms)
+detected 96%  head+shoulders 96%  face 96%  held frames 12  calibrated at 1.07 s  alerts 1
+  reference       0.0-8.0   n=96  det=100% head_h=0.589 off=0.054 tilt=1.8 span=0.286 face_y=0.226 roll=0.8 maxcond=0 bad=0.0s alerts=0 states={'calibrating': 13, 'ready': 1, 'tracking': 82}
+  lowering        8.0-10.0  n=24  det=100% head_h=0.539 off=0.072 tilt=2.4 span=0.298 face_y=0.250 roll=0.9 maxcond=3 bad=0.59s alerts=0 states={'tracking': 16, 'deviating': 8}
+                over threshold: approach_ratio 33%, head_drop 42%, head_vertical 38%
+  head_lowered   10.0-20.0  n=120 det=100% head_h=0.449 off=0.076 tilt=2.8 span=0.314 face_y=0.264 roll=0.6 maxcond=3 bad=10.63s alerts=1 states={'deviating': 52, 'alert': 68}
+                over threshold: approach_ratio 100%, head_drop 100%, head_vertical 100%
+  raising        20.0-22.0  n=24  det=100% head_h=0.507 off=0.057 tilt=2.6 span=0.302 face_y=0.246 roll=0.8 maxcond=3 bad=11.63s alerts=0 states={'alert': 12, 'tracking': 12}
+                over threshold: approach_ratio 50%, head_drop 67%, head_vertical 62%
+  recovered      22.0-27.0  n=59  det=100% head_h=0.589 off=0.060 tilt=1.9 span=0.285 face_y=0.225 roll=0.8 maxcond=0 bad=0.0s alerts=0 states={'tracking': 59}
+  leaning        27.0-29.0  n=24  det=100% head_h=0.594 off=-0.027 tilt=-2.9 span=0.281 face_y=0.245 roll=-5.4 maxcond=4 bad=0.67s alerts=0 states={'tracking': 15, 'deviating': 9}
+                over threshold: head_shift 29%, head_vertical 42%, shoulder_sink 38%, shoulder_tilt 50%
+  side_lean      29.0-37.0  n=96  det=100% head_h=0.588 off=-0.098 tilt=-8.7 span=0.284 face_y=0.269 roll=-11.0 maxcond=4 bad=8.7s alerts=0 states={'deviating': 96}
+                over threshold: head_shift 100%, head_vertical 100%, shoulder_sink 100%, shoulder_tilt 100%
+  returning      37.0-39.0  n=24  det=100% head_h=0.576 off=-0.017 tilt=-3.0 span=0.288 face_y=0.241 roll=-4.5 maxcond=4 bad=9.79s alerts=0 states={'deviating': 13, 'tracking': 11}
+                over threshold: head_shift 33%, head_vertical 58%, shoulder_sink 54%, shoulder_tilt 62%
+  upright        39.0-42.0  n=36  det=100% head_h=0.589 off=0.061 tilt=2.2 span=0.285 face_y=0.225 roll=0.8 maxcond=0 bad=9.79s alerts=0 states={'tracking': 35, 'holding': 1}
+  occluded       42.0-45.0  n=35  det=31% head_h=0.590 off=0.053 tilt=2.0 span=0.286 face_y=0.225 roll=0.8 maxcond=0 bad=0.0s alerts=0 states={'holding': 11, 'unavailable': 24}
+  final          45.0-49.0  n=48  det=100% head_h=0.590 off=0.067 tilt=1.7 span=0.285 face_y=0.225 roll=0.7 maxcond=1 bad=0.0s alerts=0 states={'tracking': 48}
+  [ok] calibrated_during_reference
+  [ok] detection_ge_90pct_outside_occlusion
+  [ok] occlusion_unavailable_after_hold
+  [ok] alert_while_head_lowered
+  [ok] side_lean_deviates
+  [ok] no_alert_in_upright_segments
+PASSED 
+Full report: /tmp/s9/pipe.json

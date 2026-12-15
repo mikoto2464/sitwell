@@ -1,0 +1,23 @@
+# 会话：完整重构（2026-12-13）——AI 提出的四个架构选择题与用户的回答
+
+问：“数据上云”后，电脑和手机怎么协作？（不论哪种，都只上传统计数据和事件，不传图像/视频）
+   - 服务器为中心 (推荐)：账号登录（JWT），PC 和手机都连服务器同步会话、提醒、确认、AI 回顾；去掉现有局域网扫码直连。手机不必和电脑在同一 Wi-Fi。PC 离线时本地 SQLite 缓存，联网后补传。
+   - 局域网直连 + 云备份：保留现在的扫码配对与 PC↔手机直连，PC 额外把数据上传服务器做备份和统计。改动小，但两套同步逻辑并存。
+
+问：服务器技术栈？（本地用 docker compose 部署，本机已有 docker）
+   - FastAPI + PostgreSQL (推荐)：Python 和 PC 端同语言可共享数据模型；SQLAlchemy + Alembic 迁移；docker compose 一键起。以后迁到真实云只需换部署。
+   - FastAPI + SQLite：更轻，不需要数据库容器；单机够用，但并发和上云扩展差。
+
+问：PC 端的目标平台？（现在代码和脚本只面向 Windows，但你在 Linux 上开发）
+   - 跨平台，Windows 为发布目标 (推荐)：代码在 Linux/Windows 都能跑和测；PyInstaller 打包仍以 Windows 为主；llama.cpp 运行器按平台查找。
+   - 仅 Windows：保持 Windows 专用，Linux 上只保证测试能跑。
+
+问：Flutter 移动端要覆盖哪些平台？
+   - 仅 Android (推荐)：功能对齐现有 Android 端（健康提醒倒计时、确认、走动识别、学习间歇、AI 回顾查看、通知）。本机有 Android SDK，可以构建验证。
+   - Android + iOS：代码兼容 iOS，但本机是 Linux，无法构建或验证 iOS。
+
+用户回答：
+   “数据上云”后，电脑和手机怎么协作？（不论哪种，都只上传… → 服务器为中心 (推荐)
+   服务器技术栈？（本地用 docker compose 部… → FastAPI + PostgreSQL (推荐)
+   PC 端的目标平台？（现在代码和脚本只面向 Window… → 跨平台，Windows 为发布目标 (推荐)
+   Flutter 移动端要覆盖哪些平台？… → 仅 Android (推荐)

@@ -35,3 +35,52 @@ stack([("(a) 调整建议与页内提醒面板", load("S4-页内提醒.png", (40
 stack([("(a) 接近校准参考：0 / 8 项超阈值", load("S3c-接近参考.png", (40, 560, 2840, 1650))),
        ("(b) 已提醒：4 / 8 项超阈值，偏离 17.6 s ≥ 5 s", load("S3b-已提醒.png", (40, 560, 2840, 1650)))],
       "图-真实摄像头正常与偏离对比.png")
+
+
+def side_by_side(parts, out, height, gap=60):
+    """parts: [(label, image)] scaled to the same height and placed left to right with labels above."""
+    strip = 90
+    scaled = [(label, im.resize((round(im.width * height / im.height), height), Image.Resampling.LANCZOS)) for label, im in parts]
+    width = sum(im.width for _, im in scaled) + gap * (len(scaled) - 1)
+    canvas = Image.new("RGB", (width, height + strip), "white")
+    draw = ImageDraw.Draw(canvas)
+    x = 0
+    for label, im in scaled:
+        draw.text((x + 6, 14), label, font=FONT, fill=(11, 11, 11))
+        canvas.paste(im, (x, strip))
+        x += im.width + gap
+    canvas.save(HERE / out, optimize=True)
+    print("composed", out, canvas.size)
+
+
+def column(parts, gap=30):
+    """Stack images vertically (no labels) into one image."""
+    width = max(im.width for im in parts)
+    canvas = Image.new("RGB", (width, sum(im.height for im in parts) + gap * (len(parts) - 1)), "white")
+    y = 0
+    for im in parts:
+        canvas.paste(im, (0, y))
+        y += im.height + gap
+    return canvas
+
+
+# 测试 图4-5: phone notification action -> desktop countdown reset (emulator + live desktop, same account)
+phone = Image.open(HERE / "raw" / "S8a-手机通知.png").convert("RGB").crop((0, 0, 1080, 980))
+before = load("S8b-电脑确认前.png", (0, 0, 1440, 520))
+after = load("S8c-电脑确认后.png", (0, 0, 1440, 520))
+stack([("(a) 手机：提醒到点，在通知中点「我喝过了」", phone.resize((1440, round(980 * 1440 / 1080)))),
+       ("(b) 电脑：确认前——到时间了，今日喝水 1 次", before),
+       ("(c) 电脑：约 14 s 后已重新计时，今日喝水 2 次", after)],
+      "图-跨端确认联调.png")
+# 计划 图1-1: desktop home + phone home
+side_by_side([("(a) 桌面端健康概览", load("S1-首页.png", (0, 0, 2877, 860))),
+              ("(b) 手机端首页", Image.open(HERE / "S6a-手机首页.png").convert("RGB").crop((0, 0, 1080, 1700)))],
+             "图-桌面端与手机端首页.png", height=1100)
+# 开发 图5-9 / 创新 图2-2: calibration step 1 and step 2
+side_by_side([("(a) 第一步：采集坐直参考", Image.open(HERE / "S2a-校准第一步.png").convert("RGB")),
+              ("(b) 第二步：采集漏检姿态（可跳过）", Image.open(HERE / "S2b-校准第二步.png").convert("RGB"))],
+             "图-两步校准.png", height=1050)
+# 测试 图3-1: calibration + live detection (real camera, redacted)
+stack([("(a) 两步校准框（演示数据）", Image.open(HERE / "S2a-校准第一步.png").convert("RGB")),
+       ("(b) 真实摄像头检测中：超阈值 3 / 8 项", load("S3a-偏离中.png", (40, 560, 2840, 1650)).resize((1280, round(1090 * 1280 / 2800))))],
+      "图-校准与检测.png")

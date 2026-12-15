@@ -1,0 +1,4 @@
+# 会话：接手评审（2026-12-13）——主会话对评审子代理报告的最严重缺陷做模拟复现
+$ python sim_held.py   # 20 s 持续偏离；实时帧与沿用帧逐帧交替 / 每 10 帧夹 1 帧沿用
+alternating: bad_run=0.00 alerts=0 valid=0.0
+1-in-10 held: bad_run=16.00 alerts=1 valid=16.0
